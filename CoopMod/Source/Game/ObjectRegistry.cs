@@ -20,13 +20,10 @@ namespace MscCoop.Game
     /// </summary>
     internal sealed class ObjectRegistry
     {
-        private const int MaxId = 65534;
-
         private readonly Dictionary<string, RegisteredObject> byPath = new Dictionary<string, RegisteredObject>();
-        private readonly Dictionary<ushort, RegisteredObject> byId = new Dictionary<ushort, RegisteredObject>();
+        private readonly Dictionary<uint, RegisteredObject> byId = new Dictionary<uint, RegisteredObject>();
         private readonly Dictionary<int, RegisteredObject> byInstance = new Dictionary<int, RegisteredObject>();
 
-        private ushort nextId = 1;
         private float nextRescanAt;
 
         public int Count { get { return byId.Count; } }
@@ -40,7 +37,6 @@ namespace MscCoop.Game
             byPath.Clear();
             byId.Clear();
             byInstance.Clear();
-            nextId = 1;
             PrefabCount = 0;
             nextRescanAt = 0f;
         }
@@ -154,14 +150,18 @@ namespace MscCoop.Game
                 unique = path + "#" + suffix;
             }
 
-            if (nextId > MaxId)
+            // Ids must be identical on every machine, so they are derived from
+            // the path instead of scan order (which depends on scene iteration
+            // order and would silently desynchronise two clients).
+            uint id = IdForPath(unique);
+            int salt = 0;
+            while (byId.ContainsKey(id) && byId[id].Path != unique)
             {
-                CoopLog.Warn("Object registry exhausted, ignoring " + unique);
-                return null;
+                salt++;
+                id = IdForPath(unique + "~" + salt);
             }
 
-            RegisteredObject entry = new RegisteredObject(nextId, unique, go);
-            nextId++;
+            RegisteredObject entry = new RegisteredObject(id, unique, go);
             byPath[unique] = entry;
             byId[entry.Id] = entry;
             byInstance[instance] = entry;
@@ -173,7 +173,26 @@ namespace MscCoop.Game
             return entry;
         }
 
-        public RegisteredObject ById(ushort id)
+        /// <summary>
+        /// FNV-1a over the path. Paths are stable between machines, so this
+        /// yields the same id on host and client without any coordination.
+        /// </summary>
+        public static uint IdForPath(string path)
+        {
+            unchecked
+            {
+                uint hash = 2166136261;
+                for (int i = 0; i < path.Length; i++)
+                {
+                    hash ^= path[i];
+                    hash *= 16777619;
+                }
+                // 0 is reserved for "no object".
+                return hash == 0 ? 1u : hash;
+            }
+        }
+
+        public RegisteredObject ById(uint id)
         {
             RegisteredObject entry;
             if (byId.TryGetValue(id, out entry))
@@ -181,6 +200,25 @@ namespace MscCoop.Game
                 if (entry.IsAlive)
                     return entry;
                 byId.Remove(id);
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Looks an object up by Unity instance id. Needed for parts that the
+        /// player picks up: MSC reparents them under the hand, which changes
+        /// their path, but the instance keeps the id it was registered with.
+        /// </summary>
+        public RegisteredObject ByInstance(int instanceId)
+        {
+            RegisteredObject entry;
+            if (byInstance.TryGetValue(instanceId, out entry))
+            {
+                if (entry.IsAlive)
+                    return entry;
+                byInstance.Remove(instanceId);
+                byId.Remove(entry.Id);
+                byPath.Remove(entry.Path);
             }
             return null;
         }
@@ -198,6 +236,7 @@ namespace MscCoop.Game
         }
 
         public IEnumerable<RegisteredObject> All { get { return byId.Values; } }
+
 
         /// <summary>
         /// Identity of the running save.
@@ -258,10 +297,10 @@ namespace MscCoop.Game
         /// <summary>Serialises the full id -> path table for the handshake.</summary>
         public void WriteTable(Net.NetWriter writer)
         {
-            writer.WriteUShort((ushort)byId.Count);
+            writer.WriteUShort((ushort)Math.Min(byId.Count, 65535));
             foreach (RegisteredObject entry in byId.Values)
             {
-                writer.WriteUShort(entry.Id);
+                writer.WriteUInt(entry.Id);
                 writer.WriteString(entry.Path);
             }
         }
@@ -336,7 +375,7 @@ namespace MscCoop.Game
     /// <summary>A registered synchronisable object.</summary>
     internal sealed class RegisteredObject
     {
-        public readonly ushort Id;
+        public readonly uint Id;
         public readonly string Path;
 
         private readonly int instanceId;
@@ -344,7 +383,7 @@ namespace MscCoop.Game
         private readonly Transform transform;
         private readonly string tag;
 
-        public RegisteredObject(ushort id, string path, GameObject go)
+        public RegisteredObject(uint id, string path, GameObject go)
         {
             Id = id;
             Path = path;

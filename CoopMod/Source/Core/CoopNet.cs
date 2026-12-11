@@ -72,7 +72,9 @@ namespace MscCoop
             if (session != null)
                 session.Tick(now);
 
-            if (registry != null && IsHost && ModLoader.CurrentScene == CurrentScene.Game)
+            // Ids are deterministic (path hash), so every machine can rescan
+            // independently and still agree on what object is which.
+            if (registry != null && ModLoader.CurrentScene == CurrentScene.Game)
                 registry.Tick(now, 5f);
 
             if (IsConnected)

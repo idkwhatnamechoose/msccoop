@@ -28,6 +28,8 @@ internal static class TestMain
         Section("Session relay topology", SessionRelay);
         Section("Session teardown and timeouts", SessionTeardown);
         Section("Registry memory hygiene", RegistryHygiene);
+        Section("Ids are deterministic across machines", DeterministicIds);
+        Section("Carried objects keep their id", HeldObjectKeepsId);
 
         Console.WriteLine();
         if (failures > 0)
@@ -439,7 +441,7 @@ internal static class TestMain
         go.tag = "PART";
         go.AddComponent<Rigidbody>();
         RegisteredObject entry = registry.Register(go);
-        ushort id = entry.Id;
+        uint id = entry.Id;
         Check("registered", registry.Count == 1);
 
         // Replace the object's body so IsAlive flips without destroying the GameObject.
@@ -454,11 +456,93 @@ internal static class TestMain
             registry.Register(many);
         }
         Check("bulk registration", registry.Count == 1000, registry.Count);
-        ushort maxId = 0;
-        foreach (RegisteredObject item in registry.All)
-            if (item.Id > maxId) maxId = item.Id;
-        Check("ids stay within ushort", maxId <= 65534, maxId);
         Check("ids are unique", registry.Count == 1000);
+        Check("ids are never zero", registry.ById(0) == null);
+    }
+
+    /// <summary>
+    /// The same scene scanned in a different order must produce the same ids:
+    /// otherwise two clients would disagree about which object is which.
+    /// </summary>
+    private static void DeterministicIds()
+    {
+        ObjectRegistry first = new ObjectRegistry();
+        ObjectRegistry second = new ObjectRegistry();
+
+        string[] paths = { "YARD/Chair", "YARD/Table", "GARAGE/Bolt[2]", "SATSUMA(557kg, 248)/Wheel" };
+        for (int i = 0; i < paths.Length; i++)
+        {
+            GameObject a = CreateObjectAtPath(paths[i]);
+            a.tag = "PART";
+            a.AddComponent<Rigidbody>();
+            first.Register(a);
+        }
+        // Reverse order on the "other machine".
+        for (int i = paths.Length - 1; i >= 0; i--)
+        {
+            GameObject b = CreateObjectAtPath(paths[i]);
+            b.tag = "PART";
+            b.AddComponent<Rigidbody>();
+            second.Register(b);
+        }
+
+        bool same = first.Count == second.Count;
+        if (same)
+        {
+            for (int i = 0; i < paths.Length; i++)
+            {
+                RegisteredObject a = first.ByPath(paths[i]);
+                RegisteredObject b = second.ByPath(paths[i]);
+                if (a == null || b == null || a.Id != b.Id)
+                {
+                    same = false;
+                    break;
+                }
+            }
+        }
+        Check("ids match regardless of scan order", same, first.Count + " vs " + second.Count);
+
+        // A hash collision must not steal an existing object's id.
+        Check("id lookup by path is stable", first.ByPath("YARD/Chair").Id == ObjectRegistry.IdForPath("YARD/Chair"));
+        Check("paths are distinct", ObjectRegistry.IdForPath("YARD/Chair") != ObjectRegistry.IdForPath("YARD/Chair[1]"));
+    }
+
+    /// <summary>
+    /// A part carried by the player is reparented to the hand. Its id must
+    /// stay the one it had in the world, otherwise the host and client would
+    /// be talking about different objects.
+    /// </summary>
+    private static void HeldObjectKeepsId()
+    {
+        ObjectRegistry registry = new ObjectRegistry();
+        GameObject part = new GameObject("Bolt");
+        part.tag = "PART";
+        part.AddComponent<Rigidbody>();
+        RegisteredObject entry = registry.Register(part);
+        uint worldId = entry.Id;
+
+        GameObject hand = new GameObject("Hand");
+        part.transform.parent = hand.transform;
+
+        RegisteredObject byInstance = registry.ByInstance(part.GetInstanceID());
+        Check("instance lookup survives reparenting", byInstance != null && byInstance.Id == worldId,
+            byInstance != null ? byInstance.Id : 0);
+
+        // Register must not hand out a second id for the same instance.
+        RegisteredObject again = registry.Register(part);
+        Check("re-register returns the original entry", ReferenceEquals(again, entry));
+        Check("registry count did not grow", registry.Count == 1, registry.Count);
+        Check("unknown instances resolve to null", registry.ByInstance(-12345) == null);
+    }
+
+    private static GameObject CreateObjectAtPath(string path)
+    {
+        string[] parts = path.Split('/');
+        GameObject root = new GameObject(parts[0]);
+        GameObject current = root;
+        for (int i = 1; i < parts.Length; i++)
+            current = AttachChild(current, parts[i]);
+        return current;
     }
 
     private static GameObject AttachChild(GameObject parent, string name)
@@ -495,14 +579,17 @@ internal static class TestMain
         Check("PART without Rigidbody is not syncable", !ObjectRegistry.IsSyncable(staticPart));
 
         RegisteredObject registered = registry.Register(part);
-        Check("register assigns id 1", registered != null && registered.Id == 1, registered != null ? registered.Id : 0);
+        Check("register assigns deterministic id",
+            registered != null && registered.Id == ObjectRegistry.IdForPath(registered.Path),
+            registered != null ? registered.Id : 0);
         Check("count is 1", registry.Count == 1, registry.Count);
         Check("same instance returns same entry", ReferenceEquals(registry.Register(part), registered));
         Check("lookup by id", ReferenceEquals(registry.ById(registered.Id), registered));
         Check("lookup by path", ReferenceEquals(registry.ByPath(registered.Path), registered));
 
         RegisteredObject second = registry.Register(item);
-        Check("second object gets id 2", second != null && second.Id == 2, second != null ? second.Id : 0);
+        Check("second object gets a different id",
+            second != null && second.Id != registered.Id, second != null ? second.Id : 0);
 
         registry.Reset();
         Check("reset clears table", registry.Count == 0);

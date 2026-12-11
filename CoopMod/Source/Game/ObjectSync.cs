@@ -28,14 +28,16 @@ namespace MscCoop.Game
         private readonly NetWriter writer = new NetWriter();
 
         /// <summary>Object id -> owner SteamId (0 = nobody / local authority).</summary>
-        private readonly Dictionary<ushort, ulong> owners = new Dictionary<ushort, ulong>();
+        private readonly Dictionary<uint, ulong> owners = new Dictionary<uint, ulong>();
         /// <summary>Objects we currently drive, with last sent transform.</summary>
-        private readonly Dictionary<ushort, LocalTrack> local = new Dictionary<ushort, LocalTrack>();
+        private readonly Dictionary<uint, LocalTrack> local = new Dictionary<uint, LocalTrack>();
         /// <summary>Remote objects being interpolated.</summary>
-        private readonly Dictionary<ushort, RemoteTrack> remote = new Dictionary<ushort, RemoteTrack>();
-        private readonly List<ushort> scratch = new List<ushort>();
+        private readonly Dictionary<uint, RemoteTrack> remote = new Dictionary<uint, RemoteTrack>();
+        private readonly List<uint> scratch = new List<uint>();
 
         private float nextSend;
+        private uint heldId;
+        private float nextHeldCheck;
 
         public ObjectSync(CoopNet net, ObjectRegistry registry)
         {
@@ -69,7 +71,7 @@ namespace MscCoop.Game
         public void ForgetPeer(ulong steamId)
         {
             scratch.Clear();
-            foreach (KeyValuePair<ushort, ulong> pair in owners)
+            foreach (KeyValuePair<uint, ulong> pair in owners)
             {
                 if (pair.Value == steamId)
                     scratch.Add(pair.Key);
@@ -94,6 +96,12 @@ namespace MscCoop.Game
             if (net.Session == null || !net.Session.IsConnected)
                 return;
 
+            if (now >= nextHeldCheck)
+            {
+                nextHeldCheck = now + 0.1f;
+                PollHeldObject();
+            }
+
             InterpolateRemotes();
 
             if (now < nextSend)
@@ -110,7 +118,7 @@ namespace MscCoop.Game
             float t = 1f - Mathf.Exp(-Interpolation * dt);
             scratch.Clear();
             float now = Time.realtimeSinceStartup;
-            foreach (KeyValuePair<ushort, RemoteTrack> pair in remote)
+            foreach (KeyValuePair<uint, RemoteTrack> pair in remote)
             {
                 RemoteTrack track = pair.Value;
                 if (!track.Apply(t))
@@ -133,7 +141,7 @@ namespace MscCoop.Game
         private void SendMovedObjects()
         {
             int budget = Protocol.MaxObjectUpdatesPerTick;
-            foreach (KeyValuePair<ushort, LocalTrack> pair in local)
+            foreach (KeyValuePair<uint, LocalTrack> pair in local)
             {
                 if (budget <= 0)
                     break;
@@ -186,7 +194,7 @@ namespace MscCoop.Game
         {
             writer.Reset();
             writer.WriteByte((byte)PacketType.ObjectState);
-            writer.WriteUShort(entry.Id);
+            writer.WriteUInt(entry.Id);
             writer.WritePosition(position);
             writer.WriteRotation(rotation);
             writer.WriteBool(false); // not a grab, just motion
@@ -216,7 +224,7 @@ namespace MscCoop.Game
 
         private bool HandleState(ulong origin, NetReader reader)
         {
-            ushort id = reader.ReadUShort();
+            uint id = reader.ReadUInt();
             Vector3 position = reader.ReadPosition();
             Quaternion rotation = reader.ReadRotation();
             reader.ReadBool();
@@ -225,7 +233,7 @@ namespace MscCoop.Game
             return true;
         }
 
-        private void Applied(ushort id, ulong origin, Vector3 position, Quaternion rotation)
+        private void Applied(uint id, ulong origin, Vector3 position, Quaternion rotation)
         {
             RegisteredObject entry = registry.ById(id);
             if (entry == null || !entry.IsAlive)
@@ -245,6 +253,80 @@ namespace MscCoop.Game
                 remote[id] = track;
             }
             track.Push(position, rotation, Time.realtimeSinceStartup);
+        }
+
+        /// <summary>
+        /// Watches what the local player carries and announces grab/drop
+        /// transitions. MSC reparents a picked-up part under the hand, so the
+        /// parent chain is the authoritative signal (no PlayMaker hooks that
+        /// would need exact state names).
+        /// </summary>
+        private void PollHeldObject()
+        {
+            uint current = 0;
+            Transform held = FindHeldTransform();
+            if (held != null)
+            {
+                // Never register a carried object here: being under the hand
+                // changes its path, and a path-derived id would differ from
+                // the one every other machine assigned while it was in the
+                // world. Only objects the initial scan already knows count.
+                RegisteredObject entry = registry.ByInstance(held.gameObject.GetInstanceID());
+                if (entry != null)
+                {
+                    current = entry.Id;
+                }
+                else
+                {
+                    CoopLog.Debug("Picked up unregistered object '" + held.name + "'; it will not be shared.");
+                }
+            }
+
+            if (current == heldId)
+                return;
+
+            if (heldId != 0)
+                SendDrop(heldId);
+            if (current != 0)
+                SendGrab(current);
+            heldId = current;
+        }
+
+        private static Transform FindHeldTransform()
+        {
+            GameObject hand = GameObject.Find("PLAYER/Pivot/AnimPivot/Camera/FPSCamera/1Hand_Assemble/Hand");
+            if (hand == null)
+                return null;
+            Transform handTransform = hand.transform;
+            if (handTransform.childCount == 0)
+                return null;
+            Transform child = handTransform.GetChild(0);
+            return child != null && child.gameObject != null ? child : null;
+        }
+
+        private void SendGrab(uint id)
+        {
+            writer.Reset();
+            writer.WriteByte((byte)PacketType.ObjectGrab);
+            writer.WriteUInt(id);
+            net.Session.SendGameplay(writer.ToArray(), writer.Length, true);
+            owners[id] = net.Session.LocalId;
+        }
+
+        private void SendDrop(uint id)
+        {
+            RegisteredObject entry = registry.ById(id);
+            Vector3 position = entry != null && entry.IsAlive ? entry.Position : Vector3.zero;
+
+            writer.Reset();
+            writer.WriteByte((byte)PacketType.ObjectDrop);
+            writer.WriteUInt(id);
+            writer.WriteBool(true);
+            // Drops are rare and reliable, so use full precision rather than
+            // the 1 cm quantisation used for streaming updates.
+            writer.WriteVector(position);
+            writer.WriteRotation(entry != null && entry.IsAlive ? entry.Rotation : Quaternion.identity);
+            net.Session.SendGameplay(writer.ToArray(), writer.Length, true);
         }
 
         /// <summary>
@@ -271,7 +353,7 @@ namespace MscCoop.Game
 
         private bool HandleGrab(ulong origin, NetReader reader)
         {
-            ushort id = reader.ReadUShort();
+            uint id = reader.ReadUInt();
             RegisteredObject entry = registry.ById(id);
             if (entry == null)
                 return true;
@@ -282,7 +364,7 @@ namespace MscCoop.Game
                 // Deny: somebody else is already carrying it.
                 writer.Reset();
                 writer.WriteByte((byte)PacketType.ObjectDrop);
-                writer.WriteUShort(id);
+                writer.WriteUInt(id);
                 writer.WriteBool(false); // not a real drop, just a denial
                 net.Session.SendGameplay(writer.ToArray(), writer.Length, true);
                 return true;
@@ -300,19 +382,50 @@ namespace MscCoop.Game
 
         private bool HandleDrop(ulong origin, NetReader reader)
         {
-            ushort id = reader.ReadUShort();
+            uint id = reader.ReadUInt();
             bool realDrop = reader.ReadBool();
             if (!realDrop)
                 return true;
 
-            if (!owners.ContainsKey(id))
-                owners[id] = origin;
+            Vector3 position = Vector3.zero;
+            Quaternion rotation = Quaternion.identity;
+            if (reader.Remaining >= 12)
+            {
+                position = reader.ReadVector();
+                rotation = reader.ReadQuaternion();
+            }
+
+            owners.Remove(id);
+
+            // Place the part where the owner let go of it, then hand control
+            // back to local physics.
+            RegisteredObject entry = registry.ById(id);
+            if (entry != null && entry.IsAlive)
+            {
+                RemoteTrack track;
+                if (remote.TryGetValue(id, out track))
+                {
+                    track.Restore();
+                    remote.Remove(id);
+                }
+                if (position != Vector3.zero)
+                {
+                    entry.Transform.position = position;
+                    entry.Transform.rotation = rotation;
+                }
+                if (entry.Body != null)
+                {
+                    entry.Body.velocity = Vector3.zero;
+                    entry.Body.angularVelocity = Vector3.zero;
+                    entry.Body.WakeUp();
+                }
+            }
             return true;
         }
 
         private bool HandleThrow(ulong origin, NetReader reader)
         {
-            ushort id = reader.ReadUShort();
+            uint id = reader.ReadUInt();
             Vector3 position = reader.ReadPosition();
             Quaternion rotation = reader.ReadRotation();
             Applied(id, origin, position, rotation);
@@ -325,7 +438,7 @@ namespace MscCoop.Game
             ushort count = reader.ReadUShort();
             for (int i = 0; i < count; i++)
             {
-                ushort id = reader.ReadUShort();
+                uint id = reader.ReadUInt();
                 Vector3 position = reader.ReadPosition();
                 Quaternion rotation = reader.ReadRotation();
                 Applied(id, origin, position, rotation);
@@ -358,7 +471,7 @@ namespace MscCoop.Game
                 while (index < all.Count && writer.Length < Protocol.MaxPacketBytes - 16)
                 {
                     RegisteredObject entry = all[index++];
-                    writer.WriteUShort(entry.Id);
+                    writer.WriteUInt(entry.Id);
                     writer.WritePosition(entry.Position);
                     writer.WriteRotation(entry.Rotation);
                     count++;
