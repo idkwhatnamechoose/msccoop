@@ -140,6 +140,9 @@ namespace MscCoop
             {
                 CoopLog.Exception("Teardown", ex);
             }
+
+            // Never leave the player frozen if the overlay was open.
+            CoopHud.SetInputSuppressed(false);
         }
 
         /// <summary>Called from the main menu once; creates Steam objects early.</summary>

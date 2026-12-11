@@ -40,19 +40,30 @@ namespace MscCoop
         }
 
         /// <summary>
-        /// While the overlay is open the game must not receive key/mouse input
-        /// (typing a message would otherwise walk the player around).
+        /// While the overlay is open the game must not receive input: typing a
+        /// message would otherwise walk the player around or trigger the
+        /// interaction ray. MSC itself gates the player on the PlayMaker
+        /// global "PlayerInMenu" (MSCLoader's UnifiedRaycast reads it too), so
+        /// flipping that is the supported way to pause input.
         /// </summary>
         public static void SetInputSuppressed(bool suppressed)
         {
             try
             {
+                HutongGames.PlayMaker.PlayMakerGlobals globals = HutongGames.PlayMaker.PlayMakerGlobals.Instance;
+                if (globals != null)
+                {
+                    HutongGames.PlayMaker.FsmBool inMenu = globals.Variables.FindFsmBool("PlayerInMenu");
+                    if (inMenu != null)
+                        inMenu.Value = suppressed;
+                }
+
                 Cursor.visible = suppressed || !Application.isPlaying;
                 Cursor.lockState = suppressed ? CursorLockMode.None : CursorLockMode.Locked;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                // Input API differences between Unity versions: not fatal.
+                CoopLog.Exception("Suppressing input", ex);
             }
         }
 

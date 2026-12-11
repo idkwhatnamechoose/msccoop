@@ -45,6 +45,13 @@ namespace MscCoop.Game
         private float nextScan;
         private float nextSend;
 
+        // Driver ownership: 0 means nobody is driving it. Only the owner streams
+        // the car, everybody else holds it still. Without this two players could
+        // enter the same car and each would fight for authority.
+        private readonly Dictionary<string, ulong> drivers = new Dictionary<string, ulong>();
+        private string lastLocalVehicle;
+        private float nextClaimCheck;
+
         public VehicleSync(CoopNet net)
         {
             this.net = net;
@@ -55,6 +62,8 @@ namespace MscCoop.Game
             foreach (VehicleTrack track in vehicles.Values)
                 track.Restore();
             vehicles.Clear();
+            drivers.Clear();
+            lastLocalVehicle = null;
             nextScan = 0f;
         }
 
@@ -67,6 +76,12 @@ namespace MscCoop.Game
             {
                 nextScan = now + 5f;
                 Scan();
+            }
+
+            if (now >= nextClaimCheck)
+            {
+                nextClaimCheck = now + 0.5f;
+                TrackDriverChange();
             }
 
             InterpolateRemotes();
@@ -113,6 +128,40 @@ namespace MscCoop.Game
             return null;
         }
 
+        /// <summary>
+        /// Detects entering/leaving a car and announces the ownership change.
+        /// The local player always wins locally (we never block the game), but
+        /// other clients are told so they stop streaming that car.
+        /// </summary>
+        private void TrackDriverChange()
+        {
+            string current = CurrentVehicleName();
+            if (string.Equals(current, lastLocalVehicle, StringComparison.Ordinal))
+                return;
+
+            if (!string.IsNullOrEmpty(lastLocalVehicle))
+            {
+                writer.Reset();
+                writer.WriteByte((byte)PacketType.VehicleHandoff);
+                writer.WriteString(lastLocalVehicle);
+                writer.WriteBool(false);
+                net.Session.SendGameplay(writer.ToArray(), writer.Length, true);
+                drivers[lastLocalVehicle] = 0UL;
+            }
+
+            lastLocalVehicle = current;
+
+            if (!string.IsNullOrEmpty(current))
+            {
+                writer.Reset();
+                writer.WriteByte((byte)PacketType.VehicleHandoff);
+                writer.WriteString(current);
+                writer.WriteBool(true);
+                net.Session.SendGameplay(writer.ToArray(), writer.Length, true);
+                drivers[current] = net.Session.LocalId;
+            }
+        }
+
         private void SendLocalVehicles()
         {
             string current = CurrentVehicleName();
@@ -124,6 +173,10 @@ namespace MscCoop.Game
                 bool locallyDriven = !string.IsNullOrEmpty(current) &&
                     track.GameObject.name.StartsWith(current, StringComparison.OrdinalIgnoreCase);
                 if (!locallyDriven)
+                    continue;
+
+                ulong driver;
+                if (drivers.TryGetValue(track.Name, out driver) && driver != 0UL && driver != net.Session.LocalId)
                     continue;
 
                 Rigidbody body = track.Body;
@@ -162,6 +215,17 @@ namespace MscCoop.Game
 
         public bool HandlePacket(ulong origin, PacketType type, NetReader reader)
         {
+            if (type == PacketType.VehicleHandoff)
+            {
+                string car = reader.ReadString();
+                bool entering = reader.ReadBool();
+                drivers[car] = entering ? origin : 0UL;
+                VehicleTrack handoff;
+                if (vehicles.TryGetValue(car, out handoff) && entering && origin != net.Session.LocalId)
+                    handoff.Restore(); // let the new driver's packets drive it
+                return true;
+            }
+
             if (type != PacketType.VehicleState)
                 return false;
 
@@ -169,6 +233,12 @@ namespace MscCoop.Game
             Vector3 position = reader.ReadPosition();
             Quaternion rotation = reader.ReadRotation();
             reader.ReadFloat(); // speed, reserved for sound/fx
+
+            ulong driver;
+            if (drivers.TryGetValue(name, out driver) && driver != 0UL && driver != origin)
+                return true; // stale stream from the previous driver
+
+            drivers[name] = origin;
 
             VehicleTrack track;
             if (!vehicles.TryGetValue(name, out track))
