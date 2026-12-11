@@ -40,27 +40,27 @@ namespace HutongGames.PlayMaker
 
     public class Fsm
     {
-        public FsmVariables Variables { get; }
-        public string ActiveStateName { get; }
+        public FsmVariables Variables { get { return null; } }
+        public string ActiveStateName { get { return string.Empty; } }
         public FsmState GetState(string stateName) { return null; }
         public void SetState(string stateName) { }
     }
 
     public class FsmState
     {
-        public string Name { get; }
-        public FsmTransition LastTransition { get; }
+        public string Name { get { return string.Empty; } }
+        public FsmTransition LastTransition { get { return null; } }
     }
 
     public class FsmStateAction
     {
-        public Fsm Fsm { get; }
+        public Fsm Fsm { get { return null; } }
         public void Finish() { }
     }
 
     public class FsmTransition
     {
-        public string EventName { get; }
+        public string EventName { get { return string.Empty; } }
     }
 
     public class FsmEvent
@@ -70,12 +70,13 @@ namespace HutongGames.PlayMaker
 
     public class PlayMakerFSM : MonoBehaviour
     {
-        public string FsmName { get; }
-        public Fsm Fsm { get; }
-        public FsmVariables FsmVariables { get; }
-        public string ActiveStateName { get; }
-        public bool Active { get; }
-        public bool Started { get; }
+        public string FsmName { get { return string.Empty; } }
+        public FsmState[] FsmStates { get { return new FsmState[0]; } }
+        public Fsm Fsm { get { return null; } }
+        public FsmVariables FsmVariables { get { return null; } }
+        public string ActiveStateName { get { return string.Empty; } }
+        public bool Active { get { return false; } }
+        public bool Started { get { return false; } }
         public FsmState GetState(string stateName) { return null; }
         public void SendEvent(string eventName) { }
         public void SetState(string stateName) { }

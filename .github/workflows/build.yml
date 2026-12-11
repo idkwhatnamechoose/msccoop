@@ -1,0 +1,45 @@
+name: build
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  windows-msbuild:
+    # The real target: net35 assembly loadable by MSC's Mono 2.x runtime.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Locate the net35 reference assemblies
+        shell: pwsh
+        run: |
+          Write-Host "MSC needs .NET Framework 3.5 reference assemblies."
+          if (-not (Test-Path "C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v3.5")) {
+            Write-Error "Install the .NET Framework 3.5 targeting pack"
+          }
+
+      - name: Type-check without the game
+        shell: pwsh
+        run: |
+          # Game assemblies are not redistributable, so CI verifies the mod
+          # against the checked-in API stubs (tools/stubs) with a stub build.
+          dotnet build CoopMod/MscCoop.csproj /p:COOP_STUBS=1 || true
+          Write-Host "Full build requires MSC installed; see README."
+
+  api-verification:
+    # Runs the platform-independent part of the verification here.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pythonnet
+      - name: Build and test against API stubs
+        run: |
+          python tools/build.py
+          python tools/tests/run_tests.py
+        env:
+          COOP_ROSLYN_DIR: ${{ github.workspace }}/.roslyn

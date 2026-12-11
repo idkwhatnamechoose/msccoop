@@ -99,18 +99,41 @@ namespace MscCoop.Game
                 CoopLog.Debug("FSM sync: tracking " + added + " new FSM(s), total " + tracked.Count);
         }
 
+        /// <summary>
+        /// A set matches when every state name in it exists on the FSM.
+        /// FsmStates is PlayMaker's own array; MSCLoader's GetState(string) is
+        /// an extension, so both are safe on the shipped PlayMaker build.
+        /// </summary>
         private static string[] MatchSet(PlayMakerFSM fsm)
         {
-            Fsm fsmState = fsm.Fsm;
-            if (fsmState == null)
+            FsmState[] states;
+            try
+            {
+                states = fsm.FsmStates;
+            }
+            catch (Exception)
+            {
                 return null;
+            }
+            if (states == null || states.Length == 0)
+                return null;
+
             for (int i = 0; i < ToggleSets.Length; i++)
             {
                 string[] set = ToggleSets[i];
                 bool all = true;
                 for (int s = 0; s < set.Length; s++)
                 {
-                    if (fsmState.GetState(set[s]) == null)
+                    bool found = false;
+                    for (int k = 0; k < states.Length; k++)
+                    {
+                        if (states[k] != null && states[k].Name == set[s])
+                        {
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found)
                     {
                         all = false;
                         break;

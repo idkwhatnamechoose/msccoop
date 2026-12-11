@@ -127,6 +127,9 @@ namespace MSCLoader
         public static HutongGames.PlayMaker.PlayMakerFSM GetPlayMaker(this GameObject go, string playmakerName) { return null; }
         public static HutongGames.PlayMaker.PlayMakerFSM[] GetPlayMakers(this GameObject go) { return new HutongGames.PlayMaker.PlayMakerFSM[0]; }
         public static bool FsmInject(this HutongGames.PlayMaker.PlayMakerFSM fsm, string stateName, Action hook, bool everyFrame = false, int index = -1, bool replace = false) { return true; }
+        public static HutongGames.PlayMaker.FsmState GetState(this HutongGames.PlayMaker.PlayMakerFSM pm, string stateName) { return null; }
+        public static HutongGames.PlayMaker.FsmState GetState(this HutongGames.PlayMaker.PlayMakerFSM pm, int index) { return null; }
+        public static void InitializeFSM(this HutongGames.PlayMaker.PlayMakerFSM pm) { }
         public static bool FsmInject(this GameObject go, string stateName, Action hook, bool everyFrame = false, int index = -1, bool replace = false) { return true; }
     }
 

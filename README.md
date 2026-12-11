@@ -103,6 +103,16 @@ msbuild CoopMod\MscCoop.csproj /p:Configuration=Release
 - фиксированный `GuidAttribute` (стабильная идентичность мода в MSCLoader)
 - `Private = false` у ссылок на игровые сборки (иначе DLL игры попадут в `Mods/`)
 
+### Проверки, которые можно прогнать здесь
+
+```bash
+python tools/build.py                                    # C# 5, net35, против заглушек
+python tools/build.py --steamworks /path/Steamworks.NET.dll
+python tools/tests/run_tests.py                          # 75 проверок логики
+```
+
+`COOP_STEAMWORKS_DLL` заставляет сборщик использовать **настоящую** сборку Steamworks.NET вместо заглушки — так проверено, что все используемые вызовы Steam API существуют в реальной библиотеке (0 ошибок).
+
 ### Вариант 2: проверка без SDK (как в CI этого репозитория)
 
 В окружении без .NET SDK/Mono мод можно проверить так:
@@ -114,6 +124,8 @@ python tools/tests/run_tests.py # компилирует и запускает 6
 ```
 
 `tools/build.py` собирает заглушки `tools/stubs/*.cs` в `GameRefs.Stub.dll` и линкует против них `MscCoop.dll`. Заглушки повторяют только те члены Unity/Steamworks/MSCLoader/PlayMaker, которые использует мод, и сверены с исходниками MSCLoader и декомпилированным `Assembly-CSharp-firstpass`.
+
+Компиляция идёт с `LanguageVersion = CSharp5`, как и в `.csproj`: если случайно использовать синтаксис C# 6+, сборка упадёт здесь, а не у игрока со старым Mono.
 
 Сборка с настоящими игровыми сборками:
 
