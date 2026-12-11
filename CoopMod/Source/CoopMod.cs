@@ -68,10 +68,7 @@ namespace MscCoop
                 return;
 
             if (Input.GetKeyDown(KeyCode.F8))
-            {
                 CoopHud.Toggle();
-                CoopHud.SetInputSuppressed(CoopHud.ChatOpen);
-            }
 
             // Enter sends the typed message; Escape closes the overlay.
             if (CoopHud.ChatOpen)
@@ -79,10 +76,7 @@ namespace MscCoop
                 if (Input.GetKeyDown(KeyCode.Return))
                     CoopHud.SubmitChat(net);
                 else if (Input.GetKeyDown(KeyCode.Escape))
-                {
                     CoopHud.Toggle();
-                    CoopHud.SetInputSuppressed(false);
-                }
             }
         }
 

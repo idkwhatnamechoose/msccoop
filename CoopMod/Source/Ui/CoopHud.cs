@@ -37,6 +37,7 @@ namespace MscCoop
             chatFocusRequested = visible;
             if (!visible)
                 chatInput = string.Empty;
+            SetInputSuppressed(visible);
         }
 
         /// <summary>
@@ -97,14 +98,16 @@ namespace MscCoop
                 return;
             }
 
-            // Draw above the game and stop clicks reaching PlayMaker raycasts.
-            GUI.depth = -100;
-            if (Event.current != null)
-                Event.current.Use();
-
             float width = 430f;
             float height = 320f;
             Rect rect = new Rect(20f, 20f, width, height);
+
+            // Draw above the game. Clicks are only swallowed while the pointer
+            // is over the panel, so MSCLoader's own windows keep working.
+            GUI.depth = -100;
+            if (Event.current != null && rect.Contains(Event.current.mousePosition))
+                Event.current.Use();
+
             GUI.Box(rect, "", panelStyle);
 
             GUILayout.BeginArea(new Rect(rect.x + 12f, rect.y + 10f, rect.width - 24f, rect.height - 20f));

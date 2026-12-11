@@ -295,6 +295,10 @@ namespace UnityEngine
     {
         public float x, y, width, height;
         public Rect(float x, float y, float width, float height) { this.x = x; this.y = y; this.width = width; this.height = height; }
+        public bool Contains(Vector2 point)
+        {
+            return point.x >= x && point.x < x + width && point.y >= y && point.y < y + height;
+        }
     }
 
     public static class Mathf
@@ -512,6 +516,7 @@ namespace UnityEngine
     {
         public static Event current { get { return null; } }
         public EventType type { get { return EventType.Repaint; } }
+        public Vector2 mousePosition { get { return Vector2.zero; } }
         public void Use() { }
     }
 
