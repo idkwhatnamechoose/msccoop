@@ -39,6 +39,17 @@ namespace MscCoop.Game
         private uint heldId;
         private float nextHeldCheck;
 
+        // MSC's PickUp FSM on the player's hand is the only reliable source of
+        // "what am I carrying": parts are not always reparented under the hand
+        // (tools, for instance, live elsewhere), so the hierarchy alone lies.
+        private const string HandPath = "PLAYER/Pivot/AnimPivot/Camera/FPSCamera/1Hand_Assemble/Hand";
+        private static readonly string[] PickupStates = { "Set pivot", "Set pivot 2", "Tool picked" };
+        private static readonly string[] DropStates = { "Drop part", "Drop part 2", "Drop tool" };
+
+        private HutongGames.PlayMaker.PlayMakerFSM pickUpFsm;
+        private HutongGames.PlayMaker.FsmGameObject pickedObject;
+        private bool pickupHooked;
+
         public ObjectSync(CoopNet net, ObjectRegistry registry)
         {
             this.net = net;
@@ -47,17 +58,29 @@ namespace MscCoop.Game
 
         public void AttachSession(Session session)
         {
-            // Registration is idempotent; re-register newly discovered objects.
-            if (registry != null)
-                registry.ObjectDiscovered -= OnDiscovered;
-            if (registry != null)
+            // Registry lives as long as the mod instance; subscribe only once.
+            if (registry != null && !subscribedToRegistry)
+            {
                 registry.ObjectDiscovered += OnDiscovered;
+                subscribedToRegistry = true;
+            }
         }
+
+        private bool subscribedToRegistry;
 
         private void OnDiscovered(RegisteredObject entry)
         {
             if (!local.ContainsKey(entry.Id))
                 local[entry.Id] = new LocalTrack();
+        }
+
+        public void ResetHooks()
+        {
+            pickupHooked = false;
+            pickUpFsm = null;
+            pickedObject = null;
+            heldId = 0;
+            nextHeldCheck = 0f;
         }
 
         public void ResetRemoteState()
@@ -66,6 +89,8 @@ namespace MscCoop.Game
                 track.Restore();
             remote.Clear();
             owners.Clear();
+            local.Clear();
+            heldId = 0;
         }
 
         public void ForgetPeer(ulong steamId)
@@ -263,22 +288,31 @@ namespace MscCoop.Game
         /// </summary>
         private void PollHeldObject()
         {
+            if (!pickupHooked)
+                HookPickup();
+
             uint current = 0;
-            Transform held = FindHeldTransform();
-            if (held != null)
+            GameObject carried = null;
+
+            if (pickedObject != null && pickedObject.Value != null)
+                carried = pickedObject.Value;
+            else
+                carried = FindHeldFallback();
+
+            if (carried != null)
             {
                 // Never register a carried object here: being under the hand
                 // changes its path, and a path-derived id would differ from
                 // the one every other machine assigned while it was in the
                 // world. Only objects the initial scan already knows count.
-                RegisteredObject entry = registry.ByInstance(held.gameObject.GetInstanceID());
+                RegisteredObject entry = registry.ByInstance(carried.GetInstanceID());
                 if (entry != null)
                 {
                     current = entry.Id;
                 }
                 else
                 {
-                    CoopLog.Debug("Picked up unregistered object '" + held.name + "'; it will not be shared.");
+                    CoopLog.Debug("Picked up unregistered object '" + carried.name + "'; it will not be shared.");
                 }
             }
 
@@ -292,16 +326,65 @@ namespace MscCoop.Game
             heldId = current;
         }
 
-        private static Transform FindHeldTransform()
+        /// <summary>
+        /// Hooks the PickUp FSM once. State entry is used as an event source,
+        /// not as the only signal: PollHeldObject also samples the FSM's
+        /// PickedObject variable, so a missed injection cannot desynchronise
+        /// ownership.
+        /// </summary>
+        private void HookPickup()
         {
-            GameObject hand = GameObject.Find("PLAYER/Pivot/AnimPivot/Camera/FPSCamera/1Hand_Assemble/Hand");
+            pickupHooked = true;
+            GameObject hand = GameObject.Find(HandPath);
+            if (hand == null)
+            {
+                CoopLog.Warn("PickUp hand not found yet; retrying on next scan.");
+                pickupHooked = false;
+                return;
+            }
+
+            HutongGames.PlayMaker.PlayMakerFSM[] fsms = hand.GetComponents<HutongGames.PlayMaker.PlayMakerFSM>();
+            for (int i = 0; i < fsms.Length; i++)
+            {
+                if (fsms[i] != null && fsms[i].FsmName == "PickUp")
+                {
+                    pickUpFsm = fsms[i];
+                    break;
+                }
+            }
+            if (pickUpFsm == null)
+            {
+                CoopLog.Warn("PickUp FSM missing; item grab sync falls back to hierarchy sampling.");
+                return;
+            }
+
+            pickedObject = pickUpFsm.FsmVariables.FindFsmGameObject("PickedObject");
+            if (pickedObject == null)
+                CoopLog.Warn("PickedObject variable missing from PickUp FSM.");
+
+            for (int i = 0; i < PickupStates.Length; i++)
+            {
+                try { pickUpFsm.FsmInject(PickupStates[i], delegate { nextHeldCheck = 0f; }, false, 0, false); }
+                catch (Exception) { /* state absent on this build */ }
+            }
+            for (int i = 0; i < DropStates.Length; i++)
+            {
+                try { pickUpFsm.FsmInject(DropStates[i], delegate { nextHeldCheck = 0f; }, false, 0, false); }
+                catch (Exception) { /* state absent on this build */ }
+            }
+            CoopLog.Debug("PickUp FSM hooked.");
+        }
+
+        private static GameObject FindHeldFallback()
+        {
+            GameObject hand = GameObject.Find(HandPath);
             if (hand == null)
                 return null;
             Transform handTransform = hand.transform;
             if (handTransform.childCount == 0)
                 return null;
             Transform child = handTransform.GetChild(0);
-            return child != null && child.gameObject != null ? child : null;
+            return child != null ? child.gameObject : null;
         }
 
         private void SendGrab(uint id)

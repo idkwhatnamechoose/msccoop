@@ -120,7 +120,7 @@ namespace MscCoop
                     session = null;
                 }
                 if (players != null) players.Clear();
-                if (objects != null) objects.ResetRemoteState();
+                if (objects != null) { objects.ResetHooks(); objects.ResetRemoteState(); }
                 if (worldSync != null) worldSync.Reset();
                 if (fsmSync != null) fsmSync.Reset();
                 if (vehicles != null) vehicles.Reset();
