@@ -30,6 +30,7 @@ namespace MscCoop
             SetupFunction(Setup.PostLoad, OnGamePostLoad);
             SetupFunction(Setup.Update, OnUpdate);
             SetupFunction(Setup.OnGUI, OnGui);
+            SetupFunction(Setup.OnSave, OnSave);
             SetupFunction(Setup.ModSettings, OnModSettings);
         }
 
@@ -83,6 +84,18 @@ namespace MscCoop
         private void OnGui()
         {
             CoopHud.Draw(CoopNet.Instance);
+        }
+
+        /// <summary>
+        /// Saving while connected is allowed, but warn when the peer is mid-
+        /// session: MSC reloads the world and every object gets re-registered,
+        /// which the other side sees as a burst of state.
+        /// </summary>
+        private void OnSave()
+        {
+            CoopNet net = CoopNet.Instance;
+            if (net != null && net.IsConnected)
+                CoopLog.Info("Game saved during a co-op session. Both players should save at the same point to stay in sync.");
         }
 
         private void OnModSettings()

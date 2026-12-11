@@ -141,10 +141,24 @@ namespace MscCoop
             }
             if (GUILayout.Button("Invite (overlay)", buttonStyle))
                 net.Invite();
-            if (GUILayout.Button("Copy lobby id", buttonStyle))
+            if (GUILayout.Button(net.LobbyId != 0UL ? "Copy lobby id" : "Join from clipboard", buttonStyle))
             {
                 if (net.LobbyId != 0UL)
+                {
                     GUIUtility.systemCopyBuffer = net.LobbyId.ToString();
+                    AddLine("Lobby id copied: " + net.LobbyId);
+                }
+                else
+                {
+                    // Invites are the normal path; this is the fallback for
+                    // players who were given an id out of band.
+                    string clipboard = GUIUtility.systemCopyBuffer;
+                    ulong lobbyId;
+                    if (!string.IsNullOrEmpty(clipboard) && ulong.TryParse(clipboard.Trim(), out lobbyId))
+                        net.JoinLobbyById(lobbyId);
+                    else
+                        AddLine("Clipboard does not contain a lobby id.");
+                }
             }
             GUILayout.EndHorizontal();
 
