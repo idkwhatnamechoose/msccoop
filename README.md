@@ -103,6 +103,33 @@ msbuild CoopMod\MscCoop.csproj /p:Configuration=Release
 - фиксированный `GuidAttribute` (стабильная идентичность мода в MSCLoader)
 - `Private = false` у ссылок на игровые сборки (иначе DLL игры попадут в `Mods/`)
 
+## Готовый артефакт
+
+`dist/MscCoop-0.1.0.zip` — то, что ставит игрок:
+
+```
+MscCoop/MscCoop.dll      собран под .NET 3.5, C# 5
+MscCoop/INSTALL-ru.txt   инструкция по установке и первые шаги
+```
+
+Метаданные DLL проверены и ссылаются только на настоящие сборки игры:
+
+| Ссылка | Версия |
+|---|---|
+| `mscorlib` | 2.0.0.0 |
+| `System` | 2.0.0.0 |
+| `System.Core` | 3.5.0.0 |
+| `UnityEngine` | из `mysummercar_Data/Managed` |
+| `MSCLoader` | из `mysummercar_Data/Managed` |
+| `PlayMaker` | из `mysummercar_Data/Managed` |
+| `Steamworks.NET` | из `mysummercar_Data/Managed` |
+
+Пересобрать артефакт:
+
+```bash
+COOP_PACKAGE=1 python tools/build.py
+```
+
 ### Проверки, которые можно прогнать здесь
 
 ```bash

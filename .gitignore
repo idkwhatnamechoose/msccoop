@@ -16,3 +16,6 @@ GamePaths.user.props
 # python tooling
 __pycache__/
 *.pyc
+
+# distributable archives are built, not committed
+dist/

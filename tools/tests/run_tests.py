@@ -11,14 +11,14 @@ import os
 import subprocess
 import sys
 
-DOTNET_ROOT = os.environ.get("COOP_DOTNET_ROOT", "/tmp/dnc2/x/dotnetcore2/bin")
+DOTNET_ROOT = os.environ.get("COOP_DOTNET_ROOT", "/tmp/dnc2/dotnetcore2/bin")
 ROSLYN_DIR = os.environ.get("COOP_ROSLYN_DIR", "/tmp/hive2/hive/lib/dotnet")
 SSL_DIR = os.environ.get("COOP_SSL_DIR", "/tmp/ssl11/lib")
 OUT_DIR = os.environ.get("COOP_TEST_DIR", "/tmp/msccoop-tests")
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SRC_DIR = os.path.join(REPO, "CoopMod", "Source")
-STUB_DLL = os.path.join(REPO, "CoopMod", "bin", "GameRefs.Stub.dll")
+STUB_DIR = os.path.join(REPO, "CoopMod", "bin", "stubs")
 TEST_SRC = os.path.join(REPO, "tools", "tests", "TestMain.cs")
 
 os.environ["DOTNET_ROOT"] = DOTNET_ROOT
@@ -50,10 +50,7 @@ from Microsoft.CodeAnalysis.CSharp import (  # noqa: E402
 from System.Collections.Generic import List  # noqa: E402
 from System.IO import MemoryStream  # noqa: E402
 
-NET35_DIR = os.environ.get(
-    "COOP_NET35_DIR",
-    "/tmp/br/mono-android/external/binary-reference-assemblies/v2.0",
-)
+NET35_DIR = os.environ.get("COOP_NET35_DIR", "/tmp/net20")
 
 
 def core_references():
@@ -68,7 +65,7 @@ def core_references():
 
 
 def main():
-    if not os.path.exists(STUB_DLL):
+    if not os.path.isdir(STUB_DIR):
         print("build the mod first: tools/build.py")
         return 1
 
@@ -83,7 +80,10 @@ def main():
     refs = List[MetadataReference]()
     for r in core_references():
         refs.Add(r)
-    refs.Add(MetadataReference.CreateFromFile(STUB_DLL))
+    for name in ("UnityEngine.dll", "MSCLoader.dll", "PlayMaker.dll", "Steamworks.NET.dll"):
+        path = os.path.join(STUB_DIR, name)
+        if os.path.exists(path):
+            refs.Add(MetadataReference.CreateFromFile(path))
 
     options = CSharpCompilationOptions(OutputKind.ConsoleApplication)
     compilation = CSharpCompilation.Create("CoopTests", trees, refs, options)
@@ -102,7 +102,10 @@ def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     # Runtime dependencies must sit next to the test assembly.
     import shutil
-    shutil.copyfile(STUB_DLL, os.path.join(OUT_DIR, "GameRefs.Stub.dll"))
+    for name in ("UnityEngine.dll", "MSCLoader.dll", "PlayMaker.dll", "Steamworks.NET.dll"):
+        path = os.path.join(STUB_DIR, name)
+        if os.path.exists(path):
+            shutil.copyfile(path, os.path.join(OUT_DIR, name))
     dll = os.path.join(OUT_DIR, "CoopTests.dll")
     with open(dll, "wb") as handle:
         handle.write(bytes(stream.ToArray()))

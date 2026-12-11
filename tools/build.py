@@ -6,11 +6,15 @@ environment has neither an SDK nor Mono. Roslyn can emit net35 assemblies from
 CoreCLR, so we use it for CI verification here; players/devs on Windows should
 just use `dotnet build CoopMod/MscCoop.csproj` or msbuild.
 
-Two passes:
-  1. tools/stubs/*.cs  -> GameRefs.Stub.dll   (Unity/Steam/MSCLoader/PlayMaker
-     surfaces, only when COOP_USE_STUBS=1)
-  2. CoopMod/Source    -> MscCoop.dll         (references the stub or the real
-     game assemblies from COOP_GAMEREFS_DIR)
+Stub mode compiles each stub file into its own assembly using the *real* game
+assembly names (UnityEngine, MSCLoader, PlayMaker, Assembly-CSharp-firstpass,
+Steamworks.NET). That matters: the emitted MscCoop.dll records assembly
+references in its metadata, so linking against a single "GameRefs.Stub" would
+produce a DLL that MSC can never load. With the real names, the shipped DLL
+binds to the game's own assemblies at runtime.
+
+  1. tools/stubs/<Name>.cs -> <Name>.dll   (API surface only, ABI-compatible)
+  2. CoopMod/Source        -> MscCoop.dll  (references those names)
 
 Environment overrides:
   COOP_DOTNET_ROOT   CoreCLR host directory
@@ -21,17 +25,19 @@ Environment overrides:
   COOP_OUT           output path for MscCoop.dll
   COOP_STEAMWORKS_DLL  real Steamworks.NET.dll; when set, the Steamworks stub
                        is skipped and the mod is verified against the real API
+  COOP_PACKAGE         1 to also produce a distributable zip in dist/
 """
 import glob
 import os
+import shutil
 import sys
+import zipfile
 
-DOTNET_ROOT = os.environ.get("COOP_DOTNET_ROOT", "/tmp/dnc2/x/dotnetcore2/bin")
+DOTNET_ROOT = os.environ.get("COOP_DOTNET_ROOT", "/tmp/dnc2/dotnetcore2/bin")
 ROSLYN_DIR = os.environ.get("COOP_ROSLYN_DIR", "/tmp/hive2/hive/lib/dotnet")
-NET35_DIR = os.environ.get(
-    "COOP_NET35_DIR",
-    "/tmp/br/mono-android/external/binary-reference-assemblies/v2.0",
-)
+# Real .NET 2.0/3.5 reference assemblies (mscorlib 2.0.0.0, System.Core 3.5.0.0,
+# public key token b77a5c56...). Unity's Mono accepts these.
+NET35_DIR = os.environ.get("COOP_NET35_DIR", "/tmp/net20")
 SSL_DIR = os.environ.get("COOP_SSL_DIR", "/tmp/ssl11/lib")
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -74,6 +80,25 @@ from Microsoft.CodeAnalysis.CSharp import (  # noqa: E402
 from System.Collections.Generic import List  # noqa: E402
 from System.IO import MemoryStream  # noqa: E402
 
+# Stub file -> assembly name it must pretend to be. These are the exact names
+# the game and MSCLoader load at runtime.
+STUB_ASSEMBLIES = {
+    "UnityEngine.cs": "UnityEngine",
+    "Steamworks.cs": "Steamworks.NET",
+    "PlayMaker.cs": "PlayMaker",
+    "MSCLoader.cs": "MSCLoader",
+    "AssemblyCSharp.cs": "Assembly-CSharp-firstpass",
+}
+
+# Stub dependencies must be built before the assemblies that reference them.
+STUB_ORDER = [
+    "UnityEngine.cs",
+    "Steamworks.cs",
+    "PlayMaker.cs",
+    "MSCLoader.cs",
+    "AssemblyCSharp.cs",
+]
+
 FRAMEWORK = ("mscorlib.dll", "System.dll", "System.Core.dll", "System.Xml.dll")
 
 
@@ -103,7 +128,7 @@ def parse_options():
         LanguageVersion.CSharp5 if LANG_VERSION == "5" else LanguageVersion.Default)
 
 
-def compile_to(sources, references, assembly_name, output):
+def compile_to(sources, references, assembly_name, output, module_name=None):
     trees = List[SyntaxTree]()
     options_parse = parse_options()
     for path in sources:
@@ -120,6 +145,8 @@ def compile_to(sources, references, assembly_name, output):
         refs.Add(r)
 
     options = CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+    # Roslyn's second argument is the module name; the assembly name comes from
+    # the first. Keeping them equal matches what msbuild produces.
     compilation = CSharpCompilation.Create(assembly_name, trees, refs, options)
     stream = MemoryStream()
     result = compilation.Emit(stream)
@@ -165,16 +192,28 @@ def main():
     refs = framework_references()
 
     if USE_STUBS:
-        stubs = sorted(glob.glob(os.path.join(STUB_DIR, "*.cs")))
-        if STEAMWORKS_DLL:
-            # Verify against the real Steamworks.NET instead of our stub.
-            stubs = [p for p in stubs if not p.endswith("Steamworks.cs")]
-            refs.append(MetadataReference.CreateFromFile(STEAMWORKS_DLL))
-            print("using real Steamworks.NET: %s" % STEAMWORKS_DLL)
-        status = compile_to(stubs, refs, "GameRefs.Stub", STUB_OUT)
-        if status:
-            return status
-        refs.append(MetadataReference.CreateFromFile(STUB_OUT))
+        stub_dir = os.path.join(os.path.dirname(OUT), "stubs")
+        ordered = [os.path.join(STUB_DIR, n) for n in STUB_ORDER
+                   if os.path.exists(os.path.join(STUB_DIR, n))]
+        extras = [p for p in sorted(glob.glob(os.path.join(STUB_DIR, "*.cs")))
+                  if p not in ordered]
+        for path in ordered + extras:
+            file_name = os.path.basename(path)
+            assembly = STUB_ASSEMBLIES.get(file_name)
+            if assembly is None:
+                print("warning: no assembly name mapped for %s, skipping" % file_name)
+                continue
+            if assembly == "Steamworks.NET" and STEAMWORKS_DLL:
+                # Verify against the real Steamworks.NET instead of our stub.
+                refs.append(MetadataReference.CreateFromFile(STEAMWORKS_DLL))
+                print("using real Steamworks.NET: %s" % STEAMWORKS_DLL)
+                continue
+
+            stub_out = os.path.join(stub_dir, assembly + ".dll")
+            status = compile_to([path], refs, assembly, stub_out)
+            if status:
+                return status
+            refs.append(MetadataReference.CreateFromFile(stub_out))
     elif GAMEREFS:
         for pattern in ("UnityEngine*.dll", "Assembly-CSharp*.dll", "MSCLoader.dll",
                         "PlayMaker.dll", "Steamworks.NET.dll", "0Harmony.dll"):
@@ -184,7 +223,53 @@ def main():
         print("COOP_USE_STUBS=0 requires COOP_GAMEREFS_DIR pointing at the game's Managed folder")
         return 1
 
-    return compile_to(sources, refs, "MscCoop", OUT)
+    status = compile_to(sources, refs, "MscCoop", OUT)
+    if status:
+        return status
+    if os.environ.get("COOP_PACKAGE") == "1":
+        return package()
+    return 0
+
+def package():
+    """Builds the player-facing zip: MscCoop.dll plus Russian install notes."""
+    dist = os.path.join(REPO, "dist")
+    os.makedirs(dist, exist_ok=True)
+    version = read_version()
+    staging = os.path.join(dist, "MscCoop-" + version)
+    if os.path.isdir(staging):
+        shutil.rmtree(staging)
+    os.makedirs(staging)
+
+    shutil.copyfile(OUT, os.path.join(staging, "MscCoop.dll"))
+    readme = os.path.join(staging, "INSTALL-ru.txt")
+    template = open(INSTALL_TEMPLATE, encoding="utf-8").read()
+    with open(readme, "w", encoding="utf-8") as handle:
+        handle.write(template.replace("{version}", version))
+
+    archive = os.path.join(dist, "MscCoop-" + version + ".zip")
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.write(os.path.join(staging, "MscCoop.dll"), "MscCoop/MscCoop.dll")
+        zf.write(readme, "MscCoop/INSTALL-ru.txt")
+    shutil.rmtree(staging)
+    print("packaged %s (%d bytes)" % (archive, os.path.getsize(archive)))
+    return 0
+
+
+def read_version():
+    path = os.path.join(SRC_DIR, "CoopMod.cs")
+    with open(path, encoding="utf-8-sig") as handle:
+        for line in handle:
+            marker = 'return "'
+            if "override string Version" in line and marker in line:
+                start = line.index(marker) + len(marker)
+                return line[start:line.index('"', start)]
+    return "0.0.0"
+
+
+INSTALL_TEMPLATE = os.path.join(REPO, "tools", "INSTALL-ru.txt.template")
+
+
+
 
 
 if __name__ == "__main__":
