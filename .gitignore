@@ -1,0 +1,18 @@
+# build output
+CoopMod/bin/
+CoopMod/obj/
+CoopMod/packages/
+*.dll
+*.pdb
+*.mdb
+!CoopMod/GamePaths.user.props.example
+
+# user-specific
+*.user
+*.suo
+.vs/
+GamePaths.user.props
+
+# python tooling
+__pycache__/
+*.pyc

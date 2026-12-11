@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!--
+    MSCLoader mod project.
+
+    Requirements:
+      * Visual Studio 2017+ or msbuild (Mono's xbuild also works)
+      * .NET Framework 3.5 targeting pack (MSC runs on Mono 2.x)
+      * My Summer Car installed, path given by MSC_GAME_PATH or GamePaths.user.props
+
+    The output assembly must be dropped into <MSC>/Mods/ as MscCoop.dll.
+  -->
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <ProjectGuid>{6A0E9A5B-1C55-4F0B-9C0E-7E3C70C1D2A1}</ProjectGuid>
+    <OutputType>Library</OutputType>
+    <RootNamespace>MscCoop</RootNamespace>
+    <AssemblyName>MscCoop</AssemblyName>
+    <TargetFrameworkVersion>v3.5</TargetFrameworkVersion>
+    <FileAlignment>512</FileAlignment>
+    <LangVersion>5</LangVersion>
+    <!-- Mono 2.x cannot read portable PDBs; DebugType=none avoids a corrupt
+         debug directory in the shipped assembly. -->
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <Optimize Condition=" '$(Configuration)' == 'Release' ">true</Optimize>
+    <WarningLevel>4</WarningLevel>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <Prefer32Bit>false</Prefer32Bit>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <OutputPath>bin\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <OutputPath>bin\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+  </PropertyGroup>
+
+  <!-- Game install path: environment variable, then user props file. -->
+  <PropertyGroup Condition=" '$(MSC_GAME_PATH)' != '' ">
+    <GamePath>$(MSC_GAME_PATH)</GamePath>
+  </PropertyGroup>
+  <Import Project="GamePaths.user.props" Condition=" '$(GamePath)' == '' And Exists('GamePaths.user.props') " />
+  <PropertyGroup Condition=" '$(GamePath)' == '' ">
+    <GamePath>$(MSBuildThisFileDirectory)..\..\My Summer Car</GamePath>
+  </PropertyGroup>
+  <PropertyGroup>
+    <ManagedPath>$(GamePath)\mysummercar_Data\Managed</ManagedPath>
+    <ModsPath>$(GamePath)\Mods</ModsPath>
+  </PropertyGroup>
+
+  <!-- A fixed GUID keeps MSCLoader's mod identity stable between builds. -->
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Xml" />
+
+    <Reference Include="UnityEngine">
+      <HintPath>$(ManagedPath)\UnityEngine.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UI">
+      <HintPath>$(ManagedPath)\UnityEngine.UI.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(ManagedPath)\Assembly-CSharp.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Assembly-CSharp-firstpass">
+      <HintPath>$(ManagedPath)\Assembly-CSharp-firstpass.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="PlayMaker">
+      <HintPath>$(ManagedPath)\PlayMaker.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="MSCLoader">
+      <HintPath>$(ManagedPath)\MSCLoader.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="Source\**\*.cs" />
+    <None Include="GamePaths.user.props.example" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyTitleAttribute">
+      <_Parameter1>MSC Co-op</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyDescriptionAttribute">
+      <_Parameter1>Co-op multiplayer over Steam for My Summer Car.</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyCompanyAttribute">
+      <_Parameter1>msccoop</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyProductAttribute">
+      <_Parameter1>MSC Co-op</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyFileVersionAttribute">
+      <_Parameter1>0.1.0.0</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyInformationalVersionAttribute">
+      <_Parameter1>0.1.0</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.InteropServices.GuidAttribute">
+      <_Parameter1>8F1C2E64-3B7A-4C81-9E55-1A2D6B6F7C33</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+
+  <Target Name="AfterBuild" Condition="Exists('$(ModsPath)')">
+    <Message Text="Copying $(TargetFileName) to $(ModsPath)" Importance="high" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(ModsPath)" />
+  </Target>
+</Project>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copy to GamePaths.user.props and set the path to your My Summer Car install.
+  This file is user-specific and should not be committed.
+-->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <GamePath>C:\Program Files (x86)\Steam\steamapps\common\My Summer Car</GamePath>
+  </PropertyGroup>
+</Project>

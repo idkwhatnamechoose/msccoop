@@ -1,0 +1,5 @@
+bin/
+obj/
+GamePaths.user.props
+*.user
+*.suo
