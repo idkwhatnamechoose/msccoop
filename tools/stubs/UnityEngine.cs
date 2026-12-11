@@ -104,7 +104,10 @@ namespace UnityEngine
         public T[] GetComponentsInChildren<T>(bool includeInactive) { return GetComponents<T>(); }
         public static GameObject Find(string path) { return null; }
         public static GameObject FindWithTag(string tag) { return null; }
+        public static GameObject CreatePrimitive(PrimitiveType type) { return new GameObject(type.ToString()); }
     }
+
+    public enum PrimitiveType { Sphere, Capsule, Cylinder, Cube, Plane, Quad }
 
     public class Transform : Component
     {

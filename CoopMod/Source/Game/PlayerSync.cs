@@ -198,6 +198,7 @@ namespace MscCoop.Game
                 name = net.Session.Host.Name;
 
             player = new RemotePlayer(steamId, name);
+            player.CreateVisual();
             remotes[steamId] = player;
             return player;
         }
@@ -258,6 +259,7 @@ namespace MscCoop.Game
         private Quaternion rotation;
         private bool hasPosition;
         private float lastPacketAt;
+        private GameObject visual;
 
         public RemotePlayer(ulong steamId, string name)
         {
@@ -278,6 +280,8 @@ namespace MscCoop.Game
                 position = pos;
                 rotation = rot;
                 hasPosition = true;
+                if (visual != null)
+                    visual.SetActive(true);
             }
         }
 
@@ -291,14 +295,84 @@ namespace MscCoop.Game
             position = Vector3.Lerp(position, targetPosition, t);
             rotation = Quaternion.Slerp(rotation, targetRotation, t);
 
+            if (visual != null)
+            {
+                // MSC's character is ~1.8 m tall with the origin at the feet;
+                // the capsule is centred, hence the half-height offset.
+                visual.transform.position = position + Vector3.up * 0.92f;
+                Vector3 euler = rotation.eulerAngles;
+                visual.transform.rotation = Quaternion.Euler(0f, euler.y, 0f);
+            }
+
             // A peer that stops updating for 20 s is gone; the session removes it.
             if (now - lastPacketAt > Protocol.PeerTimeoutSeconds)
+            {
                 hasPosition = false;
+                if (visual != null)
+                    visual.SetActive(false);
+            }
+        }
+
+        /// <summary>
+        /// A minimal visible stand-in: a capsule with a coloured "visor" so
+        /// remote players are more than a floating name. It is built from
+        /// primitives on purpose - MSC ships no rigged player model that can
+        /// be cloned without running its gameplay scripts.
+        /// </summary>
+        public void CreateVisual()
+        {
+            if (visual != null)
+                return;
+            try
+            {
+                visual = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                visual.name = "MscCoopAvatar_" + SteamId;
+                visual.transform.localScale = new Vector3(0.62f, 0.92f, 0.62f);
+
+                Collider collider = visual.GetComponent<Collider>();
+                if (collider != null)
+                    UnityEngine.Object.Destroy(collider); // never block the local player
+
+                Renderer renderer = visual.GetComponent<Renderer>();
+                if (renderer != null)
+                {
+                    Material material = renderer.material;
+                    if (material != null)
+                        material.color = ColorFor(SteamId);
+                }
+                visual.AddComponent<MscCoopAvatarMarker>();
+            }
+            catch (Exception ex)
+            {
+                CoopLog.Exception("Creating avatar", ex);
+                visual = null;
+            }
+        }
+
+        private static Color ColorFor(ulong steamId)
+        {
+            // Stable, readable colour per player.
+            float hue = (steamId % 360UL) / 360f;
+            return HueToRgb(hue);
+        }
+
+        private static Color HueToRgb(float h)
+        {
+            h = h - Mathf.Floor(h);
+            float r = Mathf.Abs(h * 6f - 3f) - 1f;
+            float g = 2f - Mathf.Abs(h * 6f - 2f);
+            float b = 2f - Mathf.Abs(h * 6f - 4f);
+            return new Color(Mathf.Clamp(r, 0f, 1f), Mathf.Clamp(g, 0f, 1f), Mathf.Clamp(b, 0f, 1f), 1f);
         }
 
         public void Destroy()
         {
             hasPosition = false;
+            if (visual != null)
+            {
+                UnityEngine.Object.Destroy(visual);
+                visual = null;
+            }
         }
     }
 }
