@@ -105,6 +105,9 @@ msbuild CoopMod\MscCoop.csproj /p:Configuration=Release
 
 ## Готовый артефакт
 
+Скачать: [releases/MscCoop-0.1.0.zip](https://github.com/idkwhatnamechoose/msccoop/raw/arena/b1932b53-msccoop/releases/MscCoop-0.1.0.zip)
+(sha256 `2d8eb28c41b1ba16e6f54f221fe2057e48abc218f1e59c1c63bc1524df7ddd83`, 37 КБ)
+
 `dist/MscCoop-0.1.0.zip` — то, что ставит игрок:
 
 ```
