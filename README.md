@@ -2,7 +2,7 @@
 
 Кооперативный мод для **My Summer Car** через **MSC Mod Loader**, с приглашениями через **оверлей Steam** и синхронизацией **всех предметов** — включая предметы, добавленные другими модами.
 
-> Статус: рабочий каркас (v0.3.0). Сетевой слой, реестр объектов, синхронизация игроков/предметов/машин/времени/сюжета, перенос сохранений и HUD реализованы и покрыты автотестами (121 проверка). Игровая интеграция написана по проверенным сигнатурам MSC/MSCLoader, но вживую в игре ещё не прогонялась — см. «Известные ограничения».
+> Статус: рабочий каркас (v0.3.1). Сетевой слой, реестр объектов, синхронизация игроков/предметов/машин/времени/сюжета, перенос сохранений и HUD реализованы и покрыты автотестами (128 проверок). Игровая интеграция написана по проверенным сигнатурам MSC/MSCLoader, но вживую в игре ещё не прогонялась — см. «Известные ограничения».
 
 ---
 
@@ -105,12 +105,48 @@ msbuild CoopMod\MscCoop.csproj /p:Configuration=Release
 - фиксированный `GuidAttribute` (стабильная идентичность мода в MSCLoader)
 - `Private = false` у ссылок на игровые сборки (иначе DLL игры попадут в `Mods/`)
 
+## Что исправлено в 0.3.1 (причина «The classes in the module cannot be loaded»)
+
+Причина найдена и устранена. Мод ссылался на сборку `Steamworks.NET`, которой **в игре нет**.
+Mono при загрузке модуля не прощает ни одной нерезолвленной ссылки: `Assembly.LoadFrom`
+проходит, затем MSCLoader вызывает `asm.GetTypes()` — и падает вся сборка, а не отдельный тип.
+Отсюда и сообщение «The classes in the module cannot be loaded» без указания виновника.
+
+Доказательства (по реальным исходникам, а не по догадкам):
+
+- В игре Steamworks-типы лежат **внутри `Assembly-CSharp-firstpass.dll`**, отдельного
+  `Steamworks.NET.dll` нет. Это видно по самому MSCLoader: его `ModLoader.cs` вызывает
+  `Steamworks.SteamApps.GetCurrentBetaName`, при этом в `MSCLoader.csproj` ссылок на
+  `Steamworks.NET` нет — только на `UnityEngine`, `Assembly-CSharp`, `Assembly-CSharp-firstpass`.
+- Рабочий Steam-кооп мод MSCSteamMP (`build.cmd`) компилируется ровно против списка
+  `mscorlib System System.Core System.Xml System.Data UnityEngine UnityEngine.UI
+  Assembly-CSharp Assembly-CSharp-firstpass PlayMaker cInput 0Harmony MSCLoader`
+  — и при этом использует Steam-лобби и оверлей. `Steamworks.NET` в списке отсутствует,
+  а `deploy.cmd` кладёт в `Mods\` **один** DLL без зависимостей.
+
+Что сделано:
+
+- `tools/stubs/Steamworks.cs` теперь эмитится как `Assembly-CSharp-firstpass`, а не
+  `Steamworks.NET`. Дублирующий пустой стаб `AssemblyCSharp.cs` удалён.
+- Список ссылок итоговой DLL проверен чтением метаданных: `mscorlib, System, System.Core,
+  UnityEngine, MSCLoader, PlayMaker, Assembly-CSharp-firstpass` — всё это есть в игре.
+- Стаб `PlayMaker.cs` переписан по **доказанным** членам (MSCLoader `PlayMakerExtensions.cs`,
+  `FsmHook.cs`, рабочие моды uniclog/MSCCoop и MSCSteamMP): `PlayMakerFSM.Fsm`, `.FsmName`,
+  `.FsmStates`, `.FsmVariables`, `.ActiveStateName`; `Fsm.GetState(string)`, `Fsm.GetEvent(string)`;
+  `FsmState.Name/.Transitions`; `FsmVariables.GlobalVariables` и `FindFsm*`.
+- `PlayMakerAccess` перенацелен на `Fsm.GetState(name)` + приватный `Fsm.SwitchState(FsmState)`
+  через рефлексию — ровно так делает рабочий мод; публичного `SetState(string)` в PlayMaker 1.6 нет.
+- Стаб `Game`: `MySummerCar = 1` (было 0). MSCLoader проверяет
+  `(m.SupportedGames & currentGame) == 0` — при нуле мод считался бы несовместимым.
+- Новый регрессионный тест: любая ссылка на сборку обязана быть из списка сборок игры.
+  На версии 0.3.0 этот тест падает (`reference resolves inside the game: Steamworks.NET`).
+
 ## Готовый артефакт
 
-Скачать: [releases/MscCoop-0.3.0.zip](https://github.com/idkwhatnamechoose/msccoop/raw/arena/b1932b53-msccoop/releases/MscCoop-0.3.0.zip)
-(sha256 `acfd29a5621b75803787b72103e873b0f90e3d472c608946deaaf5bc23a0a114`, 48 КБ)
+Скачать: [releases/MscCoop-0.3.1.zip](https://github.com/idkwhatnamechoose/msccoop/raw/arena/b1932b53-msccoop/releases/MscCoop-0.3.1.zip)
+(sha256 `b5788984494223988fdd3bf7e5976376807997d7f6fa3b7fc50ddb91cf3b0813`, 48 КБ)
 
-`dist/MscCoop-0.3.0.zip` — то, что ставит игрок:
+`dist/MscCoop-0.3.1.zip` — то, что ставит игрок:
 
 ```
 MscCoop/MscCoop.dll      собран под .NET 3.5, C# 5

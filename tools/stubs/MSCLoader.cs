@@ -25,7 +25,11 @@ namespace MSCLoader
         public void SetupFunction(Setup functionType, Action function, string customStatusText) { }
     }
 
-    public enum Game { MySummerCar = 0, MyWinterCar = 1 }
+    // Values are not cosmetic: MSCLoader does
+    //     if ((m.SupportedGames & currentGame) == 0)  ->  "not compatible"
+    // and the game's own enum starts at 1, so a mod compiled against a stub
+    // with MySummerCar = 0 would mismatch the loader's bit test.
+    public enum Game { MySummerCar = 1, MyWinterCar = 2, MySummerCar_And_MyWinterCar = 3 }
     public enum CurrentScene { MainMenu, NewGameIntro, Game, Ending }
 
     public static class ModLoader

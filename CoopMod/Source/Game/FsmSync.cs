@@ -100,22 +100,24 @@ namespace MscCoop.Game
         }
 
         /// <summary>
-        /// A set matches when every state name in it exists on the FSM.
-        /// FsmStates is PlayMaker's own array; MSCLoader's GetState(string) is
-        /// an extension, so both are safe on the shipped PlayMaker build.
+        /// A set matches when the FSM actually has every state in it.
+        ///
+        /// Fsm.GetState(name) is the probe a shipping co-op mod uses against
+        /// the same PlayMaker build; the FsmStates array is not touched there
+        /// and is not guaranteed to be populated, so it is not used here.
         /// </summary>
         private static string[] MatchSet(PlayMakerFSM fsm)
         {
-            FsmState[] states;
+            Fsm fsmData;
             try
             {
-                states = fsm.FsmStates;
+                fsmData = fsm.Fsm;
             }
             catch (Exception)
             {
                 return null;
             }
-            if (states == null || states.Length == 0)
+            if (fsmData == null)
                 return null;
 
             for (int i = 0; i < ToggleSets.Length; i++)
@@ -124,16 +126,7 @@ namespace MscCoop.Game
                 bool all = true;
                 for (int s = 0; s < set.Length; s++)
                 {
-                    bool found = false;
-                    for (int k = 0; k < states.Length; k++)
-                    {
-                        if (states[k] != null && states[k].Name == set[s])
-                        {
-                            found = true;
-                            break;
-                        }
-                    }
-                    if (!found)
+                    if (!HasState(fsmData, set[s]))
                     {
                         all = false;
                         break;
@@ -143,6 +136,19 @@ namespace MscCoop.Game
                     return set;
             }
             return null;
+        }
+
+        /// <summary>True when the FSM defines a state with this name.</summary>
+        private static bool HasState(Fsm fsm, string stateName)
+        {
+            try
+            {
+                return fsm.GetState(stateName) != null;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         /// <summary>Injects a hook into every state of every tracked FSM.</summary>
@@ -200,10 +206,10 @@ namespace MscCoop.Game
             PlayMakerFSM fsm = entry.Fsm;
             entry.SuppressUntil = Time.realtimeSinceStartup + 0.25f;
 
-            // State switching goes through reflection: a direct call to a
-            // member that the shipped PlayMaker lacks would make the whole
-            // assembly unloadable instead of failing just this feature.
-            if (string.Equals(PlayMakerAccess.ActiveStateName(fsm), stateName, StringComparison.Ordinal))
+            // ActiveStateName is read directly: MSCLoader's PlayMakerExtensions
+            // and both shipping co-op mods use it, so it is proven to exist on
+            // the shipped PlayMaker build. Only the *switch* is reflection.
+            if (string.Equals(fsm.ActiveStateName, stateName, StringComparison.Ordinal))
                 return true;
 
             if (!PlayMakerAccess.SetState(fsm, stateName))

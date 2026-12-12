@@ -68,12 +68,15 @@ MSCLoader, а не игры. Что делать:
 3. Посмотрите output_log.txt в папке игры.
 
 Частые причины:
-  * "The classes in the module cannot be loaded" — DLL собрана против
-    несовместимого API игры. Сообщите об этом: нужна сборка под вашу
-    версию MSC.
+  * "The classes in the module cannot be loaded" — сборка ссылается на
+    ассемблер, которого нет в игре. В версии 0.3.0 так и было: мод требовал
+    отдельный Steamworks.NET.dll, хотя в MSC его не существует (типы
+    Steamworks лежат внутри Assembly-CSharp-firstpass.dll). В 0.3.1 причина
+    устранена; проверьте, что у вас именно 0.3.1 (консоль MSCLoader печатает
+    версию мода при загрузке).
   * "Potential missing files: ..." — мод требует DLL, которой нет в
-    mysummercar_Data\Managed. В частности Steamworks.NET: если его нет,
-    положите его в Mods\References.
+    mysummercar_Data\Managed или Mods\References. ВАЖНО: Steamworks.NET
+    НЕ нужен — не кладите его в Mods\References, это не поможет.
   * "reference put this file into References folder" — DLL положили не туда.
   * Убедитесь, что в Mods\ лежит ТОЛЬКО MscCoop.dll (не папка MscCoop).
 

@@ -907,5 +907,32 @@ internal static class TestMain
             typeof(HutongGames.PlayMaker.PlayMakerFSM).GetProperty("FsmStates") != null);
         Check("PlayMakerFSM.FsmVariables exists",
             typeof(HutongGames.PlayMaker.PlayMakerFSM).GetProperty("FsmVariables") != null);
+
+        // Every assembly the mod references must be one the game actually
+        // ships. A reference to an assembly that is not there makes Mono reject
+        // the whole module and MSCLoader shows "The classes in the module
+        // cannot be loaded" - which is exactly how v0.3.0 shipped, with a
+        // reference to a standalone Steamworks.NET that MSC does not have.
+        string[] shipped =
+        {
+            "mscorlib", "System", "System.Core", "System.Xml", "System.Data",
+            "UnityEngine", "UnityEngine.UI", "Assembly-CSharp",
+            "Assembly-CSharp-firstpass", "PlayMaker", "MSCLoader", "0Harmony"
+        };
+        System.Reflection.AssemblyName[] refs = self.GetReferencedAssemblies();
+        for (int i = 0; i < refs.Length; i++)
+        {
+            string name = refs[i].Name;
+            bool known = false;
+            for (int k = 0; k < shipped.Length; k++)
+            {
+                if (string.Equals(shipped[k], name, StringComparison.Ordinal))
+                {
+                    known = true;
+                    break;
+                }
+            }
+            Check("reference resolves inside the game: " + name, known);
+        }
     }
 }

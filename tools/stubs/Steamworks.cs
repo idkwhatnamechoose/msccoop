@@ -1,4 +1,18 @@
 // Build-time stub: Steamworks.NET surface used by the co-op mod.
+//
+// IMPORTANT: this assembly is emitted as `Assembly-CSharp-firstpass`, not as
+// `Steamworks.NET`. My Summer Car does not ship a standalone Steamworks.NET.dll
+// - the Steamworks types live inside the game's `Assembly-CSharp-firstpass.dll`
+// (which is what MSCLoader itself compiles against: its own ModLoader.cs calls
+// `Steamworks.SteamApps.GetCurrentBetaName` while its .csproj references only
+// UnityEngine / Assembly-CSharp / Assembly-CSharp-firstpass).
+//
+// Emitting this stub under the name `Steamworks.NET` produced a mod that
+// referenced an assembly the game does not have, and Mono then refused to load
+// the whole module - MSCLoader showed "The classes in the module cannot be
+// loaded". The working Steam co-op mod for MSC (MSCSteamMP) compiles its
+// Steamworks calls against Assembly-CSharp-firstpass and deploys a single DLL.
+//
 // Signatures verified against Assembly-CSharp-firstpass decompile (MSC build).
 using System;
 

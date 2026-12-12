@@ -84,10 +84,14 @@ from System.IO import MemoryStream  # noqa: E402
 # the game and MSCLoader load at runtime.
 STUB_ASSEMBLIES = {
     "UnityEngine.cs": "UnityEngine",
-    "Steamworks.cs": "Steamworks.NET",
+    # MSC has no standalone Steamworks.NET.dll: the Steamworks types live
+    # inside the game's Assembly-CSharp-firstpass.dll, which is what MSCLoader
+    # itself compiles against. Emitting the stub under "Steamworks.NET" made
+    # the mod reference an assembly that does not exist in the game, so Mono
+    # refused to load the module ("The classes in the module cannot be loaded").
+    "Steamworks.cs": "Assembly-CSharp-firstpass",
     "PlayMaker.cs": "PlayMaker",
     "MSCLoader.cs": "MSCLoader",
-    "AssemblyCSharp.cs": "Assembly-CSharp-firstpass",
 }
 
 # Stub dependencies must be built before the assemblies that reference them.
@@ -96,7 +100,6 @@ STUB_ORDER = [
     "Steamworks.cs",
     "PlayMaker.cs",
     "MSCLoader.cs",
-    "AssemblyCSharp.cs",
 ]
 
 FRAMEWORK = ("mscorlib.dll", "System.dll", "System.Core.dll", "System.Xml.dll")

@@ -80,7 +80,7 @@ def main():
     refs = List[MetadataReference]()
     for r in core_references():
         refs.Add(r)
-    for name in ("UnityEngine.dll", "MSCLoader.dll", "PlayMaker.dll", "Steamworks.NET.dll"):
+    for name in ("UnityEngine.dll", "MSCLoader.dll", "PlayMaker.dll", "Assembly-CSharp-firstpass.dll"):
         path = os.path.join(STUB_DIR, name)
         if os.path.exists(path):
             refs.Add(MetadataReference.CreateFromFile(path))
@@ -102,7 +102,7 @@ def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     # Runtime dependencies must sit next to the test assembly.
     import shutil
-    for name in ("UnityEngine.dll", "MSCLoader.dll", "PlayMaker.dll", "Steamworks.NET.dll"):
+    for name in ("UnityEngine.dll", "MSCLoader.dll", "PlayMaker.dll", "Assembly-CSharp-firstpass.dll"):
         path = os.path.join(STUB_DIR, name)
         if os.path.exists(path):
             shutil.copyfile(path, os.path.join(OUT_DIR, name))
