@@ -162,6 +162,28 @@ namespace MscCoop
             }
             GUILayout.EndHorizontal();
 
+            // Story / save slot.
+            GUILayout.BeginHorizontal();
+            if (net.IsConnected && !net.IsHost)
+            {
+                if (GUILayout.Button("Get host's save", buttonStyle))
+                    net.Saves.RequestFromHost();
+            }
+            else if (net.IsConnected && net.IsHost)
+            {
+                if (GUILayout.Button("Push save", buttonStyle))
+                    net.Saves.PushToClients();
+            }
+            else
+            {
+                GUILayout.Label("Save transfer: connect to a host.", labelStyle);
+            }
+            GUILayout.EndHorizontal();
+
+            if (net.IsConnected)
+                GUILayout.Label(net.Saves.Status + "  |  story: " + net.Progress.TrackedCount + " global(s)",
+                    labelStyle);
+
             GUILayout.EndArea();
         }
 

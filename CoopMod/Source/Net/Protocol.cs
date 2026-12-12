@@ -5,8 +5,15 @@ namespace MscCoop.Net
     /// </summary>
     internal static class Protocol
     {
-        /// <summary>Bumped whenever the packet layout changes.</summary>
-        public const ushort Version = 1;
+        /// <summary>
+        /// Bumped whenever the packet layout changes.
+        ///
+        /// v2 added the story/save features: a progress snapshot on join
+        /// (ProgressSnapshot/ProgressRequest) and the save file transfer
+        /// (SaveTransferOffer/Chunk/Done + SaveFileRequest). Peers on different
+        /// versions are refused instead of silently ignoring the new packets.
+        /// </summary>
+        public const ushort Version = 2;
 
         /// <summary>Steam datagrams must stay well below the old MTU.</summary>
         public const int MaxPacketBytes = 1100;
@@ -28,6 +35,50 @@ namespace MscCoop.Net
 
         /// <summary>How long we wait for a connect response before giving up.</summary>
         public const float ConnectTimeoutSeconds = 15f;
+
+        /// <summary>
+        /// Bytes of a save file carried by one SaveTransferChunk packet. Kept
+        /// well under MaxPacketBytes so the header + checksum always fit.
+        /// </summary>
+        public const int SaveChunkBytes = 1024;
+
+        /// <summary>
+        /// Hard cap on a transferred save file. MSC saves are a few hundred KB;
+        /// 8 MB stops a malicious or broken peer from filling the client's disk.
+        /// </summary>
+        public const int MaxSaveFileBytes = 8 * 1024 * 1024;
+
+        /// <summary>
+        /// Chunk packets are unreliable and Steam may drop them, so the host
+        /// re-sends the window this many times before giving up on a client.
+        /// </summary>
+        public const int SaveChunkResendRounds = 12;
+
+        /// <summary>Chunks in flight per round; bounds the send burst.</summary>
+        public const int SaveChunkWindow = 48;
+
+        /// <summary>
+        /// How long the host waits for a window acknowledgement before it
+        /// resends the window. Short enough that a lost packet costs ~0.3 s,
+        /// long enough that a slow client is not flooded with duplicates.
+        /// </summary>
+        public const float SaveAckWaitSeconds = 0.3f;
+
+        /// <summary>
+        /// Seconds a client may take to confirm the whole file before the host
+        /// abandons the transfer and drops it from the pending queue.
+        /// </summary>
+        public const float SaveTransferTimeoutSeconds = 120f;
+
+        /// <summary>
+        /// Interval for the host's periodic PlayMaker globals scan. The scan is
+        /// O(variables) over a few thousand entries, so once a second is cheap
+        /// and keeps story progress (quests, purchases, unlocks) converging.
+        /// </summary>
+        public const float ProgressScanSeconds = 1f;
+
+        /// <summary>Values sent per ProgressSnapshot packet.</summary>
+        public const int ProgressValuesPerPacket = 24;
 
         /// <summary>Connect retry interval.</summary>
         public const float ConnectRetrySeconds = 1f;
@@ -73,6 +124,14 @@ namespace MscCoop.Net
         SaveTransferOffer = 70,
         SaveTransferChunk = 71,
         SaveTransferDone = 72,
+        /// <summary>Client -> host: "my save is missing/old, send yours".</summary>
+        SaveFileRequest = 73,
+        /// <summary>Host -> all: PlayMaker globals (story progress) snapshot.</summary>
+        ProgressSnapshot = 74,
+        /// <summary>Client -> host: "I just loaded; push the current progress".</summary>
+        ProgressRequest = 75,
+        /// <summary>Host -> client: a save transfer was refused or broke off.</summary>
+        SaveTransferCancel = 76,
         Ping = 80,
         Pong = 81,
         PlayerJoined = 92,
@@ -90,7 +149,9 @@ namespace MscCoop.Net
         ServerFull = 2,
         SaveMismatch = 3,
         GameNotStarted = 4,
-        DifferentSave = 5
+        DifferentSave = 5,
+        /// <summary>The client's save cannot host the session state (corrupt or absent).</summary>
+        SaveUnavailable = 6
     }
 
     /// <summary>Identifies what an object sync record refers to.</summary>

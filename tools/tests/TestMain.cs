@@ -30,6 +30,11 @@ internal static class TestMain
         Section("Registry memory hygiene", RegistryHygiene);
         Section("Ids are deterministic across machines", DeterministicIds);
         Section("Carried objects keep their id", HeldObjectKeepsId);
+        Section("Progress value round-trip", ProgressRoundTrip);
+        Section("Progress decoding rejects junk", ProgressRejectsJunk);
+        Section("Save chunk arithmetic (host side)", SaveChunkLayout);
+        Section("Save file allow-list", SaveFileAllowList);
+        Section("Save chunks survive packet loss", SaveChunkRoundTrip);
 
         Console.WriteLine();
         if (failures > 0)
@@ -596,5 +601,227 @@ internal static class TestMain
 
         string dump = registry.Dump();
         Check("dump works after reset", dump != null && dump.Contains("0 objects"), dump);
+    }
+
+    // ---------------------------------------------------------------- story
+
+    private static void ProgressRoundTrip()
+    {
+        NetWriter writer = new NetWriter();
+        writer.WriteByte((byte)PacketType.ProgressSnapshot);
+
+        ProgressValue[] values =
+        {
+            ProgressValue.Bool("HasLicense", true),
+            ProgressValue.Bool("UncleDead", false),
+            ProgressValue.Int("GlobalDay", 42),
+            ProgressValue.Int("Deaths", 3),
+            ProgressValue.Float("PlayerHunger", 12.5f),
+            ProgressValue.Text("LastEvent", "r\u00e4\u0161i\u0161"),
+        };
+        for (int i = 0; i < values.Length; i++)
+            ProgressCodec.Write(writer, values[i]);
+
+        NetReader reader = new NetReader(writer.ToArray(), writer.Length);
+        Check("packet type survives", (PacketType)reader.ReadByte() == PacketType.ProgressSnapshot);
+
+        bool all = true;
+        for (int i = 0; i < values.Length; i++)
+        {
+            ProgressValue got = ProgressCodec.Read(reader);
+            if (!got.SameAs(values[i]))
+            {
+                all = false;
+                Console.WriteLine("    mismatch: " + got + " vs " + values[i]);
+            }
+        }
+        Check("all six values round-trip", all);
+        Check("reader fully consumed", reader.Remaining == 0, reader.Remaining);
+
+        // SizeOf must agree with what Write actually produces.
+        NetWriter solo = new NetWriter();
+        ProgressCodec.Write(solo, values[5]);
+        Check("SizeOf matches the encoder", solo.Length == ProgressCodec.SizeOf(values[5]),
+            solo.Length + " vs " + ProgressCodec.SizeOf(values[5]));
+
+        // Delta detection.
+        ProgressValue a = ProgressValue.Int("Money", 100);
+        ProgressValue b = ProgressValue.Int("Money", 101);
+        Check("changed value is not SameAs", !a.SameAs(b));
+        Check("identical value is SameAs", a.SameAs(ProgressValue.Int("Money", 100)));
+        Check("different kinds are not SameAs",
+            !ProgressValue.Int("X", 1).SameAs(ProgressValue.Float("X", 1f)));
+    }
+
+    private static void ProgressRejectsJunk()
+    {
+        // Unknown kind byte must throw rather than write garbage into the FSM.
+        byte[] bad = { 4, (byte)'X', (byte)'Y', 99 };
+        NetReader reader = new NetReader(bad, bad.Length);
+        bool threw = false;
+        try
+        {
+            ProgressCodec.Read(reader);
+        }
+        catch (ProtocolException)
+        {
+            threw = true;
+        }
+        Check("unknown kind throws ProtocolException", threw);
+
+        // Truncated payload must throw as well.
+        byte[] truncated = { 4, (byte)'A', (byte)'B', (byte)ProgressKind.Int, 1, 2 };
+        bool threw2 = false;
+        try
+        {
+            ProgressCodec.Read(new NetReader(truncated, truncated.Length));
+        }
+        catch (ProtocolException)
+        {
+            threw2 = true;
+        }
+        Check("truncated value throws", threw2);
+    }
+
+    private static void SaveChunkLayout()
+    {
+        // A 2.5-chunk file must occupy 3 chunks, and no chunk may straddle
+        // a file boundary.
+        int size = Protocol.SaveChunkBytes * 2 + 7;
+        int chunks = (size + Protocol.SaveChunkBytes - 1) / Protocol.SaveChunkBytes;
+        Check("partial tail still gets a chunk", chunks == 3, chunks);
+
+        // Fingerprints: same bytes -> same hash, one flipped bit -> different.
+        byte[] a = new byte[2048];
+        byte[] b = new byte[2048];
+        for (int i = 0; i < a.Length; i++)
+        {
+            a[i] = (byte)(i * 7);
+            b[i] = (byte)(i * 7);
+        }
+        Check("identical buffers fingerprint equally",
+            SaveFiles.Fingerprint(a) == SaveFiles.Fingerprint(b), SaveFiles.Fingerprint(a));
+
+        b[100] ^= 1;
+        Check("flipped bit changes the fingerprint",
+            SaveFiles.Fingerprint(a) != SaveFiles.Fingerprint(b));
+        Check("fingerprint encodes the length",
+            SaveFiles.Fingerprint(a).EndsWith("-800"), SaveFiles.Fingerprint(a));
+
+        // Chunk indices for a file list must be contiguous and monotonically
+        // increasing, which is what the receiver's FileFor() relies on.
+        int[] sizes = { 500, Protocol.SaveChunkBytes, Protocol.SaveChunkBytes * 3 + 1 };
+        int expected = 1 + 1 + 4;
+        int total = 0;
+        for (int i = 0; i < sizes.Length; i++)
+            total += (sizes[i] + Protocol.SaveChunkBytes - 1) / Protocol.SaveChunkBytes;
+        Check("chunk count covers all files", total == expected, total);
+    }
+
+    private static void SaveFileAllowList()
+    {
+        Check("defaultES2File.txt is transferable", SaveFiles.IsTransferable("defaultES2File.txt"));
+        Check("items.txt is transferable", SaveFiles.IsTransferable("items.txt"));
+        Check("meshsave.txt is transferable", SaveFiles.IsTransferable("meshsave.txt"));
+        Check("items.txt in any case is accepted", SaveFiles.IsTransferable("Items.txt"));
+        Check("near-miss name is refused", !SaveFiles.IsTransferable("items.txt.bak"));
+        Check("options.txt is never transferred", !SaveFiles.IsTransferable("options.txt"));
+        Check("path traversal is refused", !SaveFiles.IsTransferable("../evil.txt"));
+        Check("arbitrary dll is refused", !SaveFiles.IsTransferable("MscCoop.dll"));
+        Check("empty name is refused", !SaveFiles.IsTransferable(""));
+        Check("null name is refused", !SaveFiles.IsTransferable(null));
+        Check("options.txt is not in the upload list",
+            Array.IndexOf(SaveFiles.Uploaded, "options.txt") < 0);
+        Check("allow-list has five slot files", SaveFiles.Uploaded.Length == 5, SaveFiles.Uploaded.Length);
+    }
+
+    private static void SaveChunkRoundTrip()
+    {
+        // Three files sized to exercise exact, partial and single-chunk cases.
+        byte[] small = new byte[10];
+        byte[] exact = new byte[Protocol.SaveChunkBytes * 2];
+        byte[] partial = new byte[Protocol.SaveChunkBytes * 3 + 17];
+        Random rng = new Random(1234);
+        rng.NextBytes(small);
+        rng.NextBytes(exact);
+        rng.NextBytes(partial);
+
+        SaveChunker chunker = new SaveChunker();
+        chunker.Add("small.txt", small);
+        chunker.Add("exact.txt", exact);
+        chunker.Add("partial.txt", partial);
+
+        Check("chunk total is 1 + 2 + 4", chunker.TotalChunks == 7, chunker.TotalChunks);
+        Check("chunk total bytes exclude nothing", chunker.TotalBytes == small.Length + exact.Length + partial.Length,
+            chunker.TotalBytes);
+
+        // Every chunk must map to its own file and never cross a boundary.
+        bool mappingOk = true;
+        for (int i = 0; i < chunker.TotalChunks; i++)
+        {
+            ChunkedFile owner = chunker.FileFor(i);
+            byte[] chunk = chunker.ChunkAt(i);
+            if (owner == null || chunk == null || chunk.Length == 0 || chunk.Length > Protocol.SaveChunkBytes)
+            {
+                mappingOk = false;
+                Console.WriteLine("    bad chunk " + i);
+                continue;
+            }
+            byte[] whole = SaveChunker.Reassemble(owner, new Dictionary<int, byte[]>
+            {
+                { i, chunk }
+            });
+            if (whole == null)
+                continue; // expected for multi-chunk files
+        }
+        Check("every chunk has an owner and sane size", mappingOk);
+
+        // Full reassembly with no loss.
+        bool allMatch = true;
+        for (int f = 0; f < chunker.Files.Count; f++)
+        {
+            ChunkedFile file = chunker.Files[f];
+            Dictionary<int, byte[]> received = new Dictionary<int, byte[]>();
+            for (int c = 0; c < file.ChunkCount; c++)
+                received[file.FirstChunk + c] = chunker.ChunkAt(file.FirstChunk + c);
+
+            byte[] rebuilt = SaveChunker.Reassemble(file, received);
+            if (rebuilt == null || SaveFiles.Fingerprint(rebuilt) != file.Fingerprint)
+            {
+                allMatch = false;
+                Console.WriteLine("    reassembly mismatch: " + file.Name);
+            }
+        }
+        Check("clean transfer reassembles byte-exactly", allMatch);
+
+        // Drop the middle chunk of the largest file: reassembly must fail
+        // rather than return a silently corrupt buffer.
+        ChunkedFile big = chunker.Files[2];
+        Dictionary<int, byte[]> lossy = new Dictionary<int, byte[]>();
+        for (int c = 0; c < big.ChunkCount; c++)
+        {
+            if (c == 1)
+                continue; // simulate a lost datagram
+            lossy[big.FirstChunk + c] = chunker.ChunkAt(big.FirstChunk + c);
+        }
+        Check("a hole is detected, not papered over", SaveChunker.Reassemble(big, lossy) == null);
+
+        // Fill the hole and it must become exact again (what the host's
+        // hole-filling retransmit produces).
+        lossy[big.FirstChunk + 1] = chunker.ChunkAt(big.FirstChunk + 1);
+        byte[] healed = SaveChunker.Reassemble(big, lossy);
+        Check("refilling the hole restores the file",
+            healed != null && SaveFiles.Fingerprint(healed) == big.Fingerprint);
+
+        // A corrupted byte must be caught by the fingerprint check.
+        byte[] corrupt = (byte[])healed.Clone();
+        corrupt[corrupt.Length - 1] ^= 0xFF;
+        Check("corruption changes the fingerprint",
+            SaveFiles.Fingerprint(corrupt) != big.Fingerprint);
+
+        // Out-of-range indices must be rejected.
+        Check("negative chunk rejected", chunker.FileFor(-1) == null);
+        Check("past-the-end chunk rejected", chunker.FileFor(chunker.TotalChunks) == null);
+        Check("ChunkAt rejects out of range", chunker.ChunkAt(chunker.TotalChunks) == null);
     }
 }

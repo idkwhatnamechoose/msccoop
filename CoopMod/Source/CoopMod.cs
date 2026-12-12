@@ -14,7 +14,7 @@ namespace MscCoop
     {
         public override string ID { get { return "MscCoop"; } }
         public override string Name { get { return "MSC Co-op"; } }
-        public override string Version { get { return "0.1.0"; } }
+        public override string Version { get { return "0.2.0"; } }
         public override string Author { get { return "msccoop"; } }
         public override string Description
         {
@@ -124,7 +124,7 @@ namespace MscCoop
     internal sealed class CoopCommand : ConsoleCommand
     {
         public override string Name { get { return "coop"; } }
-        public override string Help { get { return "coop host|join|invite|leave|status|dump|help"; } }
+        public override string Help { get { return "coop host|join|invite|leave|status|dump|save|pushsave|progress|help"; } }
 
         public override void Run(string[] args)
         {
@@ -165,6 +165,21 @@ namespace MscCoop
                     if (net.Registry != null)
                         ModConsole.Print(net.Registry.Dump());
                     break;
+                case "save":
+                    // Client: pull the host's save slot.
+                    net.Saves.RequestFromHost();
+                    ModConsole.Print("Save: " + net.Saves.Status);
+                    break;
+                case "pushsave":
+                    // Host: send our slot to everybody in the session.
+                    net.Saves.PushToClients();
+                    ModConsole.Print("Save: " + net.Saves.Status);
+                    break;
+                case "progress":
+                    ModConsole.Print("Story globals tracked: " + net.Progress.TrackedCount +
+                        ", applied from host: " + net.Progress.AppliedCount);
+                    ModConsole.Print("Save slot: " + MscCoop.Game.SaveFiles.Describe());
+                    break;
                 case "status":
                     PrintStatus(net);
                     break;
@@ -188,6 +203,8 @@ namespace MscCoop
             ModConsole.Print("Role: " + (net.IsConnected ? (net.IsHost ? "host" : "client") : "idle"));
             ModConsole.Print("Players: " + net.PeerCount);
             ModConsole.Print("Registry: " + (net.Registry != null ? net.Registry.Count : 0) + " objects");
+            ModConsole.Print("Story globals: " + net.Progress.TrackedCount);
+            ModConsole.Print("Save: " + net.Saves.Status);
         }
     }
 }

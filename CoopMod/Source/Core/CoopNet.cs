@@ -27,11 +27,13 @@ namespace MscCoop
         private WorldSync worldSync;
         private FsmSync fsmSync;
         private VehicleSync vehicles;
+        private ProgressSync progress;
+        private SaveSync saves;
 
         private readonly Queue<string> pendingChat = new Queue<string>();
 
         public static string SettingsFolder;
-        public static string ModVersion = "0.1.0";
+        public static string ModVersion = "0.2.0";
 
         public bool SteamAvailable { get { return transport != null && transport.IsSteamReady; } }
         public bool IsConnected { get { return session != null && session.IsConnected; } }
@@ -60,6 +62,8 @@ namespace MscCoop
             worldSync = new WorldSync(this);
             fsmSync = new FsmSync(this);
             vehicles = new VehicleSync(this);
+            progress = new ProgressSync(this);
+            saves = new SaveSync(this) { AutoEnabled = true };
         }
 
         private void Update()
@@ -84,6 +88,8 @@ namespace MscCoop
                 worldSync.Tick(now);
                 fsmSync.Tick(now);
                 vehicles.Tick(now);
+                progress.Tick(now);
+                saves.Tick(now);
             }
         }
 
@@ -124,6 +130,8 @@ namespace MscCoop
                 if (worldSync != null) worldSync.Reset();
                 if (fsmSync != null) fsmSync.Reset();
                 if (vehicles != null) vehicles.Reset();
+                if (progress != null) progress.Reset();
+                if (saves != null) saves.Reset();
                 if (registry != null) registry.Reset();
                 if (lobby != null)
                 {
@@ -232,6 +240,8 @@ namespace MscCoop
             players.AttachSession(session);
             objects.AttachSession(session);
             worldSync.AttachSession(session);
+            progress.AttachSession(session);
+            saves.AttachSession(session);
 
             if (host)
                 session.StartHost();
@@ -250,6 +260,8 @@ namespace MscCoop
             worldSync.Reset();
             if (fsmSync != null) fsmSync.Reset();
             if (vehicles != null) vehicles.Reset();
+            if (progress != null) progress.Reset();
+            if (saves != null) saves.Reset();
         }
 
         private void OnPeerJoined(RemotePeer peer)
@@ -257,7 +269,18 @@ namespace MscCoop
             PushChat(peer.Name + " connected.");
             // Late joiners need to see the world as it is right now.
             if (IsHost && ModLoader.CurrentScene == CurrentScene.Game)
+            {
                 objects.SendSnapshotTo(peer.SteamId);
+                // The plot lives in PlayMaker globals: push the whole table so
+                // a late joiner does not start in his own timeline.
+                progress.SendSnapshot(peer.SteamId);
+            }
+            else if (!IsHost)
+            {
+                // Client: ask the host for its save slot. The host compares
+                // fingerprints and only sends when they differ.
+                saves.RequestFromHost_OnConnect();
+            }
         }
 
         private void OnPeerLeft(RemotePeer peer)
@@ -305,6 +328,8 @@ namespace MscCoop
             worldSync.Reset();
             if (fsmSync != null) fsmSync.Reset();
             if (vehicles != null) vehicles.Reset();
+            if (progress != null) progress.Reset();
+            if (saves != null) saves.Reset();
         }
 
         // ------------------------------------------------------------ packets
@@ -324,6 +349,10 @@ namespace MscCoop
             if (fsmSync.HandlePacket(origin, type, reader))
                 return;
             if (vehicles.HandlePacket(origin, type, reader))
+                return;
+            if (progress.HandlePacket(origin, type, reader))
+                return;
+            if (saves.HandlePacket(origin, type, reader))
                 return;
             if (type == PacketType.ChatMessage)
             {
@@ -386,6 +415,12 @@ namespace MscCoop
         {
             return registry != null ? registry.RegistrySignature() : "unknown";
         }
+
+        /// <summary>Story/progress sync (PlayMaker globals).</summary>
+        public ProgressSync Progress { get { return progress; } }
+
+        /// <summary>Save slot transfer.</summary>
+        public SaveSync Saves { get { return saves; } }
 
         public ulong LobbyId
         {

@@ -6,6 +6,18 @@ namespace HutongGames.PlayMaker
 {
     public class FsmVariables
     {
+        // Real PlayMaker exposes its tables as public arrays of these types;
+        // progress sync walks them by reflection, which is why the fields (not
+        // just the Find* helpers) have to exist on the stub.
+        public FsmBool[] BoolVariables = new FsmBool[0];
+        public FsmInt[] IntVariables = new FsmInt[0];
+        public FsmFloat[] FloatVariables = new FsmFloat[0];
+        public FsmString[] StringVariables = new FsmString[0];
+        public FsmVector3[] Vector3Variables = new FsmVector3[0];
+        public FsmColor[] ColorVariables = new FsmColor[0];
+        public FsmGameObject[] GameObjectVariables = new FsmGameObject[0];
+        public FsmObject[] ObjectVariables = new FsmObject[0];
+
         public FsmBool FindFsmBool(string name) { return null; }
         public FsmString FindFsmString(string name) { return null; }
         public FsmFloat FindFsmFloat(string name) { return null; }
@@ -13,28 +25,37 @@ namespace HutongGames.PlayMaker
         public FsmGameObject FindFsmGameObject(string name) { return null; }
     }
 
+    public class FsmObject { public string Name { get; set; } }
+    public class FsmColor { public string Name { get; set; } }
+    public class FsmVector3 { public string Name { get; set; } }
+
     public class FsmBool
     {
+        public string Name { get; set; }
         public bool Value { get; set; }
     }
 
     public class FsmString
     {
+        public string Name { get; set; }
         public string Value { get; set; }
     }
 
     public class FsmFloat
     {
+        public string Name { get; set; }
         public float Value { get; set; }
     }
 
     public class FsmInt
     {
+        public string Name { get; set; }
         public int Value { get; set; }
     }
 
     public class FsmGameObject
     {
+        public string Name { get; set; }
         public GameObject Value { get; set; }
     }
 
