@@ -17,5 +17,5 @@ GamePaths.user.props
 __pycache__/
 *.pyc
 
-# distributable archives are built, not committed
+# build output zip; the shipped one is committed under releases/
 dist/
