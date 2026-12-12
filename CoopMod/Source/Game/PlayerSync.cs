@@ -101,10 +101,10 @@ namespace MscCoop.Game
             // the car the player is sitting in (empty when on foot).
             try
             {
-                var globals = HutongGames.PlayMaker.PlayMakerGlobals.Instance;
+                var globals = HutongGames.PlayMaker.FsmVariables.GlobalVariables;
                 if (globals == null)
                     return false;
-                var variable = globals.Variables.FindFsmString("PlayerCurrentVehicle");
+                var variable = globals.FindFsmString("PlayerCurrentVehicle");
                 return variable != null && !string.IsNullOrEmpty(variable.Value);
             }
             catch (Exception)

@@ -253,10 +253,10 @@ namespace MscCoop.Game
         {
             try
             {
-                var globals = HutongGames.PlayMaker.PlayMakerGlobals.Instance;
+                var globals = HutongGames.PlayMaker.FsmVariables.GlobalVariables;
                 if (globals == null)
                     return null;
-                var variable = globals.Variables.FindFsmString("PlayerCurrentVehicle");
+                var variable = globals.FindFsmString("PlayerCurrentVehicle");
                 if (variable == null || string.IsNullOrEmpty(variable.Value))
                     return null;
                 return variable.Value;

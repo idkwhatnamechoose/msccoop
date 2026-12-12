@@ -79,9 +79,9 @@ namespace MscCoop.Game
                 }
             }
 
-            var globals = PlayMakerGlobals.Instance;
+            var globals = FsmVariables.GlobalVariables;
             if (globals != null)
-                playerMoney = globals.Variables.FindFsmFloat("PlayerMoney");
+                playerMoney = globals.FindFsmFloat("PlayerMoney");
 
             if (hour == null || minutes == null || day == null)
                 CoopLog.Warn("Time-of-day FSMs not found; clock sync disabled.");

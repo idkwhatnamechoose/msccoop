@@ -255,11 +255,13 @@ namespace MscCoop.Game
 
             try
             {
-                HutongGames.PlayMaker.PlayMakerGlobals globals = HutongGames.PlayMaker.PlayMakerGlobals.Instance;
+                // FsmVariables.GlobalVariables is PlayMaker's static accessor;
+                // PlayMakerGlobals.Instance does not exist on every build.
+                HutongGames.PlayMaker.FsmVariables globals = HutongGames.PlayMaker.FsmVariables.GlobalVariables;
                 if (globals != null)
                 {
-                    HutongGames.PlayMaker.FsmInt day = globals.Variables.FindFsmInt("GlobalDay");
-                    HutongGames.PlayMaker.FsmFloat money = globals.Variables.FindFsmFloat("PlayerMoney");
+                    HutongGames.PlayMaker.FsmInt day = globals.FindFsmInt("GlobalDay");
+                    HutongGames.PlayMaker.FsmFloat money = globals.FindFsmFloat("PlayerMoney");
                     sb.Append(day != null ? day.Value.ToString() : "?").Append('|');
                     sb.Append(money != null ? ((int)money.Value).ToString() : "?");
                 }

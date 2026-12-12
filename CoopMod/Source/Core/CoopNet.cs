@@ -33,7 +33,7 @@ namespace MscCoop
         private readonly Queue<string> pendingChat = new Queue<string>();
 
         public static string SettingsFolder;
-        public static string ModVersion = "0.2.0";
+        public static string ModVersion = "0.3.0";
 
         public bool SteamAvailable { get { return transport != null && transport.IsSteamReady; } }
         public bool IsConnected { get { return session != null && session.IsConnected; } }

@@ -14,7 +14,7 @@ namespace MscCoop
     {
         public override string ID { get { return "MscCoop"; } }
         public override string Name { get { return "MSC Co-op"; } }
-        public override string Version { get { return "0.2.0"; } }
+        public override string Version { get { return "0.3.0"; } }
         public override string Author { get { return "msccoop"; } }
         public override string Description
         {

@@ -51,10 +51,10 @@ namespace MscCoop
         {
             try
             {
-                HutongGames.PlayMaker.PlayMakerGlobals globals = HutongGames.PlayMaker.PlayMakerGlobals.Instance;
+                HutongGames.PlayMaker.FsmVariables globals = HutongGames.PlayMaker.FsmVariables.GlobalVariables;
                 if (globals != null)
                 {
-                    HutongGames.PlayMaker.FsmBool inMenu = globals.Variables.FindFsmBool("PlayerInMenu");
+                    HutongGames.PlayMaker.FsmBool inMenu = globals.FindFsmBool("PlayerInMenu");
                     if (inMenu != null)
                         inMenu.Value = suppressed;
                 }

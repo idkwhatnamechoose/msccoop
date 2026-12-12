@@ -18,6 +18,9 @@ namespace HutongGames.PlayMaker
         public FsmGameObject[] GameObjectVariables = new FsmGameObject[0];
         public FsmObject[] ObjectVariables = new FsmObject[0];
 
+        /// <summary>PlayMaker's global table (the accessor MSCLoader uses).</summary>
+        public static FsmVariables GlobalVariables { get { return null; } }
+
         public FsmBool FindFsmBool(string name) { return null; }
         public FsmString FindFsmString(string name) { return null; }
         public FsmFloat FindFsmFloat(string name) { return null; }
@@ -29,42 +32,37 @@ namespace HutongGames.PlayMaker
     public class FsmColor { public string Name { get; set; } }
     public class FsmVector3 { public string Name { get; set; } }
 
-    public class FsmBool
+    public class FsmBool : NamedVariable
     {
-        public string Name { get; set; }
         public bool Value { get; set; }
     }
 
-    public class FsmString
+    public class FsmString : NamedVariable
     {
-        public string Name { get; set; }
         public string Value { get; set; }
     }
 
-    public class FsmFloat
+    public class FsmFloat : NamedVariable
     {
-        public string Name { get; set; }
         public float Value { get; set; }
     }
 
-    public class FsmInt
+    public class FsmInt : NamedVariable
     {
-        public string Name { get; set; }
         public int Value { get; set; }
     }
 
-    public class FsmGameObject
+    public class FsmGameObject : NamedVariable
     {
-        public string Name { get; set; }
         public GameObject Value { get; set; }
     }
 
+    /// <summary>
+    /// Reached only through reflection (see PlayMakerAccess); no member is
+    /// referenced directly, so the stub carries none.
+    /// </summary>
     public class Fsm
     {
-        public FsmVariables Variables { get { return null; } }
-        public string ActiveStateName { get { return string.Empty; } }
-        public FsmState GetState(string stateName) { return null; }
-        public void SetState(string stateName) { }
     }
 
     public class FsmState
@@ -89,25 +87,22 @@ namespace HutongGames.PlayMaker
         public static FsmEvent GetFsmEvent(string eventName) { return null; }
     }
 
+    /// <summary>
+    /// Only the members MSCLoader's own sources use. Anything else (notably
+    /// SendEvent/SetState/ActiveStateName on the component) is not guaranteed
+    /// to exist on the PlayMaker build MSC ships, and referencing it makes the
+    /// whole mod fail to load with "classes in the module cannot be loaded".
+    /// </summary>
     public class PlayMakerFSM : MonoBehaviour
     {
         public string FsmName { get { return string.Empty; } }
         public FsmState[] FsmStates { get { return new FsmState[0]; } }
-        public Fsm Fsm { get { return null; } }
         public FsmVariables FsmVariables { get { return null; } }
-        public string ActiveStateName { get { return string.Empty; } }
-        public bool Active { get { return false; } }
-        public bool Started { get { return false; } }
-        public FsmState GetState(string stateName) { return null; }
-        public void SendEvent(string eventName) { }
-        public void SetState(string stateName) { }
-        public void AddGlobalTransition(string eventName, string toState) { }
-        public void AddGlobalTransition(FsmEvent fsmEvent, string toState) { }
     }
 
-    public class PlayMakerGlobals
+    /// <summary>Shared base of every typed FSM variable.</summary>
+    public class NamedVariable
     {
-        public static PlayMakerGlobals Instance { get { return null; } }
-        public FsmVariables Variables { get { return null; } }
+        public string Name { get; set; }
     }
 }

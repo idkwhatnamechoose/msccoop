@@ -79,10 +79,14 @@ namespace MscCoop.Game
         public int TrackedCount { get { return shadow.Count; } }
         public int AppliedCount { get { return appliedRemote; } }
 
+        /// <summary>
+        /// PlayMaker's global variable table. FsmVariables.GlobalVariables is
+        /// the static gate MSCLoader itself uses; PlayMakerGlobals.Instance is
+        /// absent on some PlayMaker builds, so that one would crash at load.
+        /// </summary>
         private FsmVariables Globals()
         {
-            PlayMakerGlobals instance = PlayMakerGlobals.Instance;
-            return instance != null ? instance.Variables : null;
+            return FsmVariables.GlobalVariables;
         }
 
         // ------------------------------------------------------------------ tick
@@ -340,20 +344,35 @@ namespace MscCoop.Game
 
                 try
                 {
+                    // Soft casts: PlayMaker derives FsmBool/FsmInt/... from a
+                    // shared NamedVariable base, so a hard cast would throw on
+                    // a build where the list holds a sibling type.
                     switch (kind)
                     {
                         case ProgressKind.Bool:
-                            values.Add(ProgressValue.Bool(name, ((FsmBool)entry).Value));
+                        {
+                            FsmBool v = entry as FsmBool;
+                            if (v != null) values.Add(ProgressValue.Bool(name, v.Value));
                             break;
+                        }
                         case ProgressKind.Int:
-                            values.Add(ProgressValue.Int(name, ((FsmInt)entry).Value));
+                        {
+                            FsmInt v = entry as FsmInt;
+                            if (v != null) values.Add(ProgressValue.Int(name, v.Value));
                             break;
+                        }
                         case ProgressKind.Float:
-                            values.Add(ProgressValue.Float(name, ((FsmFloat)entry).Value));
+                        {
+                            FsmFloat v = entry as FsmFloat;
+                            if (v != null) values.Add(ProgressValue.Float(name, v.Value));
                             break;
+                        }
                         case ProgressKind.String:
-                            values.Add(ProgressValue.Text(name, ((FsmString)entry).Value));
+                        {
+                            FsmString v = entry as FsmString;
+                            if (v != null) values.Add(ProgressValue.Text(name, v.Value));
                             break;
+                        }
                     }
                 }
                 catch (Exception ex)

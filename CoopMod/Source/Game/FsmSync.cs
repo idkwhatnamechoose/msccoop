@@ -198,19 +198,16 @@ namespace MscCoop.Game
                 return true;
 
             PlayMakerFSM fsm = entry.Fsm;
-            if (fsm.ActiveStateName == stateName)
+            entry.SuppressUntil = Time.realtimeSinceStartup + 0.25f;
+
+            // State switching goes through reflection: a direct call to a
+            // member that the shipped PlayMaker lacks would make the whole
+            // assembly unloadable instead of failing just this feature.
+            if (string.Equals(PlayMakerAccess.ActiveStateName(fsm), stateName, StringComparison.Ordinal))
                 return true;
 
-            entry.SuppressUntil = Time.realtimeSinceStartup + 0.25f;
-            try
-            {
-                fsm.SendEvent(stateName);
-                fsm.SetState(stateName);
-            }
-            catch (Exception ex)
-            {
-                CoopLog.Debug("FSM remote apply failed: " + ex.Message);
-            }
+            if (!PlayMakerAccess.SetState(fsm, stateName))
+                CoopLog.Debug("FSM " + key + ": could not switch to " + stateName);
             return true;
         }
 
